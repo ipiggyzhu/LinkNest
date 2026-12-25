@@ -650,25 +650,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** 设置机器的前置和落地角色标签 */
+        /**
+         * 设置机器的前置和落地角色标签
+         * @description 角色只影响机器图的分类和 machine.link 校验；一台机器可以同时有 front 与 landing。传空数组清除全部角色。
+         */
         patch: operations["patch_machines_id_roles"];
-        trace?: never;
-    };
-    "/api/v1/machine-links": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 连接前置机与落地机，并自动创建节点入口 */
-        post: operations["post_machine_links"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/routes": {
@@ -683,6 +669,26 @@ export interface paths {
         put?: never;
         /** 新建线路（有序的中转机器列表） */
         post: operations["post_routes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/machine-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 连接前置机与落地机，并自动创建节点入口
+         * @description 默认连接落地机上的全部现有节点；nodes 可指定其中一部分。以后新增节点不会自动加入，可再次调用补连。
+         */
+        post: operations["post_machine_links"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2128,6 +2134,7 @@ export interface components {
             name: string;
         };
         MachineSummary: {
+            /** @description 机器名，也是节点的 host */
             host: string;
             /** @enum {string} */
             status: "enrolled" | "pending_enroll" | "not_enrolled" | "revoked";
@@ -2143,7 +2150,9 @@ export interface components {
             last_seen_at?: string | null;
             nodes: components["schemas"]["MachineRef"][];
             version?: number;
-            network?: { [key: string]: unknown } | null;
+            network?: {
+                [key: string]: unknown;
+            } | null;
         };
         Error: {
             error?: {
@@ -3805,12 +3814,10 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": {
-                    /** @description 为 true 时只预演，返回变更计划 */
                     dry_run?: boolean;
-                    /** @description 用户的原始指令，显示在审批卡片上 */
                     instruction?: string;
                     roles: ("front" | "landing")[];
                 };
@@ -3822,21 +3829,27 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: { "application/json": components["schemas"]["ChangePlan"] };
+                content: {
+                    "application/json": components["schemas"]["ChangePlan"];
+                };
             };
             /** @description 敏感操作，已生成审批 */
             202: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: { "application/json": components["schemas"]["ChangePlan"] };
+                content: {
+                    "application/json": components["schemas"]["ChangePlan"];
+                };
             };
             /** @description 错误 */
             default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: { "application/json": components["schemas"]["Error"] };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
             };
         };
     };
@@ -3943,18 +3956,17 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": {
-                    /** @description 为 true 时只预演，返回变更计划 */
+                    /** @description true 时只预演线路、端口和受影响用户 */
                     dry_run?: boolean;
-                    /** @description 用户的原始指令，显示在审批卡片上 */
                     instruction?: string;
                     /** @description 已接入 linknest-node 且带 front 标签的机器名 */
                     front_machine: string;
                     /** @description 带 landing 标签、并承载节点的机器名 */
                     landing_machine: string;
-                    /** @description 节点 ID 或代号。省略或传空数组时连接落地机上的全部现有节点 */
+                    /** @description 节点 ID 或代号。省略或传空数组时连接落地机上的全部现有节点。 */
                     nodes?: (number | string)[];
                     /** @description 可选线路名，默认“前置机 → 落地机” */
                     name?: string;
@@ -3964,18 +3976,30 @@ export interface operations {
         responses: {
             /** @description 预演结果或已执行的变更计划 */
             200: {
-                headers: { [name: string]: unknown };
-                content: { "application/json": components["schemas"]["ChangePlan"] };
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangePlan"];
+                };
             };
             /** @description 敏感操作，已生成审批 */
             202: {
-                headers: { [name: string]: unknown };
-                content: { "application/json": components["schemas"]["ChangePlan"] };
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangePlan"];
+                };
             };
             /** @description 错误 */
             default: {
-                headers: { [name: string]: unknown };
-                content: { "application/json": components["schemas"]["Error"] };
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
             };
         };
     };

@@ -83,8 +83,8 @@ DELETE FROM users WHERE id = $1;
 
 -- name: AddUserTraffic :one
 UPDATE users SET
-    used_up = GREATEST(0::numeric, LEAST(used_up::numeric + sqlc.arg(up)::numeric, 9223372036854775807::numeric))::bigint,
-    used_down = GREATEST(0::numeric, LEAST(used_down::numeric + sqlc.arg(down)::numeric, 9223372036854775807::numeric))::bigint,
+    used_up = GREATEST(0::numeric, LEAST(used_up::numeric + sqlc.arg(up)::bigint::numeric, 9223372036854775807::numeric))::bigint,
+    used_down = GREATEST(0::numeric, LEAST(used_down::numeric + sqlc.arg(down)::bigint::numeric, 9223372036854775807::numeric))::bigint,
     last_active_at = now()
 WHERE id = sqlc.arg(id)::bigint
 RETURNING id, email, used_up, used_down, transfer_bytes, over_quota_at;

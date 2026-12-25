@@ -408,6 +408,12 @@ type Order struct {
 	Version        int64
 }
 
+type OrderPurchaseContext struct {
+	OrderID      int64
+	SourcePlanID *int64
+	CreatedAt    time.Time
+}
+
 type PasswordReset struct {
 	TokenHash []byte
 	UserID    int64

@@ -8,6 +8,8 @@
 
 LinkNest（链巢）是面向个人使用的代理面板与运营控制台。本项目统一使用 `linknest`、`linknest-node`、`linknest-server` 命令，Go module path 为 `github.com/ipiggyzhu/linknest`，默认部署目录为 `/opt/linknest`。
 
+后端连线接口与前端重构的分工、接入方式及已知边界见 [前端重构交接](docs/frontend-rebuild-handoff.md)。本次改名以新实例部署为目标，旧数据库与凭证的迁移尚未验证。
+
 Go 编写，Docker 一键部署；兼容 Xboard / V2board 的 UniProxy 节点协议，V2bX、XrayR 不改代码即可接入；支持从 Xboard 一键迁移，老用户订阅链接不变。
 
 [English](#english) · [功能](#功能) · [和 Xboard 的区别](#和-xboard--v2board-的区别) · [安装](#安装) · [从 Xboard 迁移](#从-xboard-迁移)

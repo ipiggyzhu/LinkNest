@@ -395,17 +395,6 @@ func (q *Queries) CreateOrderPurchaseContext(ctx context.Context, arg CreateOrde
 	return err
 }
 
-const getOrderPurchaseContext = `-- name: GetOrderPurchaseContext :one
-SELECT source_plan_id FROM order_purchase_context WHERE order_id = $1
-`
-
-func (q *Queries) GetOrderPurchaseContext(ctx context.Context, orderID int64) (*int64, error) {
-	row := q.db.QueryRow(ctx, getOrderPurchaseContext, orderID)
-	var sourcePlanID *int64
-	err := row.Scan(&sourcePlanID)
-	return sourcePlanID, err
-}
-
 const dueCommissions = `-- name: DueCommissions :many
 SELECT id, inviter_id, invitee_id, order_id, amount, status, reason, release_at, settled_at, created_at, updated_at, version FROM commissions WHERE status = 'pending' AND release_at <= now() ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED
 `
@@ -662,6 +651,17 @@ func (q *Queries) GetOrderByTradeNo(ctx context.Context, tradeNo string) (Order,
 		&i.Version,
 	)
 	return i, err
+}
+
+const getOrderPurchaseContext = `-- name: GetOrderPurchaseContext :one
+SELECT source_plan_id FROM order_purchase_context WHERE order_id = $1
+`
+
+func (q *Queries) GetOrderPurchaseContext(ctx context.Context, orderID int64) (*int64, error) {
+	row := q.db.QueryRow(ctx, getOrderPurchaseContext, orderID)
+	var source_plan_id *int64
+	err := row.Scan(&source_plan_id)
+	return source_plan_id, err
 }
 
 const getUserByInviteCode = `-- name: GetUserByInviteCode :one

@@ -12,8 +12,8 @@ import (
 
 const addUserTraffic = `-- name: AddUserTraffic :one
 UPDATE users SET
-    used_up = GREATEST(0::numeric, LEAST(used_up::numeric + $1::numeric, 9223372036854775807::numeric))::bigint,
-    used_down = GREATEST(0::numeric, LEAST(used_down::numeric + $2::numeric, 9223372036854775807::numeric))::bigint,
+    used_up = GREATEST(0::numeric, LEAST(used_up::numeric + $1::bigint::numeric, 9223372036854775807::numeric))::bigint,
+    used_down = GREATEST(0::numeric, LEAST(used_down::numeric + $2::bigint::numeric, 9223372036854775807::numeric))::bigint,
     last_active_at = now()
 WHERE id = $3::bigint
 RETURNING id, email, used_up, used_down, transfer_bytes, over_quota_at

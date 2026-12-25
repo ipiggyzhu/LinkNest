@@ -11,6 +11,31 @@ import (
 	"time"
 )
 
+const completeIdempotencyKey = `-- name: CompleteIdempotencyKey :execrows
+UPDATE idempotency_keys SET status_code = $3, response = $4
+WHERE subject = $1 AND key = $2 AND status_code = 0
+`
+
+type CompleteIdempotencyKeyParams struct {
+	Subject    string
+	Key        string
+	StatusCode int32
+	Response   json.RawMessage
+}
+
+func (q *Queries) CompleteIdempotencyKey(ctx context.Context, arg CompleteIdempotencyKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, completeIdempotencyKey,
+		arg.Subject,
+		arg.Key,
+		arg.StatusCode,
+		arg.Response,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countPendingApprovals = `-- name: CountPendingApprovals :one
 SELECT count(*) FROM approvals WHERE status = 'pending' AND expires_at > now()
 `
@@ -233,7 +258,7 @@ func (q *Queries) GetChangePlan(ctx context.Context, id string) (ChangePlan, err
 }
 
 const getEvent = `-- name: GetEvent :one
-SELECT id, kind, severity, subject, message, payload, dedup_key, created_at, resolved_at, notified_at FROM events WHERE id = $1
+SELECT id, kind, severity, subject, message, payload, dedup_key, created_at, resolved_at, notified_at, automation_dispatched_at FROM events WHERE id = $1
 `
 
 func (q *Queries) GetEvent(ctx context.Context, id int64) (Event, error) {
@@ -250,38 +275,12 @@ func (q *Queries) GetEvent(ctx context.Context, id int64) (Event, error) {
 		&i.CreatedAt,
 		&i.ResolvedAt,
 		&i.NotifiedAt,
+		&i.AutomationDispatchedAt,
 	)
 	return i, err
 }
 
-const lockEventAutomation = `-- name: LockEventAutomation :one
-SELECT id, kind, automation_dispatched_at FROM events WHERE id = $1 FOR UPDATE
-`
-
-type LockEventAutomationRow struct {
-	ID                     int64
-	Kind                   string
-	AutomationDispatchedAt *time.Time
-}
-
-func (q *Queries) LockEventAutomation(ctx context.Context, id int64) (LockEventAutomationRow, error) {
-	row := q.db.QueryRow(ctx, lockEventAutomation, id)
-	var i LockEventAutomationRow
-	err := row.Scan(&i.ID, &i.Kind, &i.AutomationDispatchedAt)
-	return i, err
-}
-
-const markEventAutomationDispatched = `-- name: MarkEventAutomationDispatched :exec
-UPDATE events SET automation_dispatched_at = now() WHERE id = $1 AND automation_dispatched_at IS NULL
-`
-
-func (q *Queries) MarkEventAutomationDispatched(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, markEventAutomationDispatched, id)
-	return err
-}
-
 const getIdempotencyKey = `-- name: GetIdempotencyKey :one
-
 SELECT subject, key, request_hash, status_code, response, created_at FROM idempotency_keys WHERE subject = $1 AND key = $2
 `
 
@@ -290,7 +289,6 @@ type GetIdempotencyKeyParams struct {
 	Key     string
 }
 
-// 幂等 -------------------------------------------------------------------
 func (q *Queries) GetIdempotencyKey(ctx context.Context, arg GetIdempotencyKeyParams) (IdempotencyKey, error) {
 	row := q.db.QueryRow(ctx, getIdempotencyKey, arg.Subject, arg.Key)
 	var i IdempotencyKey
@@ -303,60 +301,6 @@ func (q *Queries) GetIdempotencyKey(ctx context.Context, arg GetIdempotencyKeyPa
 		&i.CreatedAt,
 	)
 	return i, err
-}
-
-const reserveIdempotencyKey = `-- name: ReserveIdempotencyKey :execrows
-INSERT INTO idempotency_keys (subject, key, request_hash, status_code, response)
-VALUES ($1, $2, $3, 0, '{}'::jsonb)
-ON CONFLICT DO NOTHING
-`
-
-type ReserveIdempotencyKeyParams struct {
-	Subject     string
-	Key         string
-	RequestHash []byte
-}
-
-func (q *Queries) ReserveIdempotencyKey(ctx context.Context, arg ReserveIdempotencyKeyParams) (int64, error) {
-	result, err := q.db.Exec(ctx, reserveIdempotencyKey, arg.Subject, arg.Key, arg.RequestHash)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const completeIdempotencyKey = `-- name: CompleteIdempotencyKey :execrows
-UPDATE idempotency_keys SET status_code = $3, response = $4
-WHERE subject = $1 AND key = $2 AND status_code = 0
-`
-
-type CompleteIdempotencyKeyParams struct {
-	Subject    string
-	Key        string
-	StatusCode int32
-	Response   json.RawMessage
-}
-
-func (q *Queries) CompleteIdempotencyKey(ctx context.Context, arg CompleteIdempotencyKeyParams) (int64, error) {
-	result, err := q.db.Exec(ctx, completeIdempotencyKey, arg.Subject, arg.Key, arg.StatusCode, arg.Response)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const releaseIdempotencyKey = `-- name: ReleaseIdempotencyKey :exec
-DELETE FROM idempotency_keys WHERE subject = $1 AND key = $2 AND status_code = 0
-`
-
-type ReleaseIdempotencyKeyParams struct {
-	Subject string
-	Key     string
-}
-
-func (q *Queries) ReleaseIdempotencyKey(ctx context.Context, arg ReleaseIdempotencyKeyParams) error {
-	_, err := q.db.Exec(ctx, releaseIdempotencyKey, arg.Subject, arg.Key)
-	return err
 }
 
 const getSetting = `-- name: GetSetting :one
@@ -470,7 +414,7 @@ const insertEvent = `-- name: InsertEvent :one
 INSERT INTO events (kind, severity, subject, message, payload, dedup_key)
 VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (dedup_key) DO NOTHING
-RETURNING id, kind, severity, subject, message, payload, dedup_key, created_at, resolved_at, notified_at
+RETURNING id, kind, severity, subject, message, payload, dedup_key, created_at, resolved_at, notified_at, automation_dispatched_at
 `
 
 type InsertEventParams struct {
@@ -504,6 +448,7 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (Event
 		&i.CreatedAt,
 		&i.ResolvedAt,
 		&i.NotifiedAt,
+		&i.AutomationDispatchedAt,
 	)
 	return i, err
 }
@@ -661,7 +606,7 @@ func (q *Queries) ListAudit(ctx context.Context, arg ListAuditParams) ([]AuditLo
 }
 
 const listEventsAfter = `-- name: ListEventsAfter :many
-SELECT id, kind, severity, subject, message, payload, dedup_key, created_at, resolved_at, notified_at FROM events WHERE id > $1 ORDER BY id LIMIT $2
+SELECT id, kind, severity, subject, message, payload, dedup_key, created_at, resolved_at, notified_at, automation_dispatched_at FROM events WHERE id > $1 ORDER BY id LIMIT $2
 `
 
 type ListEventsAfterParams struct {
@@ -689,6 +634,7 @@ func (q *Queries) ListEventsAfter(ctx context.Context, arg ListEventsAfterParams
 			&i.CreatedAt,
 			&i.ResolvedAt,
 			&i.NotifiedAt,
+			&i.AutomationDispatchedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -701,7 +647,7 @@ func (q *Queries) ListEventsAfter(ctx context.Context, arg ListEventsAfterParams
 }
 
 const listOpenEvents = `-- name: ListOpenEvents :many
-SELECT id, kind, severity, subject, message, payload, dedup_key, created_at, resolved_at, notified_at FROM events WHERE resolved_at IS NULL ORDER BY created_at DESC LIMIT $1
+SELECT id, kind, severity, subject, message, payload, dedup_key, created_at, resolved_at, notified_at, automation_dispatched_at FROM events WHERE resolved_at IS NULL ORDER BY created_at DESC LIMIT $1
 `
 
 func (q *Queries) ListOpenEvents(ctx context.Context, limit int32) ([]Event, error) {
@@ -724,6 +670,7 @@ func (q *Queries) ListOpenEvents(ctx context.Context, limit int32) ([]Event, err
 			&i.CreatedAt,
 			&i.ResolvedAt,
 			&i.NotifiedAt,
+			&i.AutomationDispatchedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -795,6 +742,33 @@ func (q *Queries) LockChangePlan(ctx context.Context, id string) (ChangePlan, er
 	return i, err
 }
 
+const lockEventAutomation = `-- name: LockEventAutomation :one
+SELECT id, kind, automation_dispatched_at FROM events WHERE id = $1 FOR UPDATE
+`
+
+type LockEventAutomationRow struct {
+	ID                     int64
+	Kind                   string
+	AutomationDispatchedAt *time.Time
+}
+
+func (q *Queries) LockEventAutomation(ctx context.Context, id int64) (LockEventAutomationRow, error) {
+	row := q.db.QueryRow(ctx, lockEventAutomation, id)
+	var i LockEventAutomationRow
+	err := row.Scan(&i.ID, &i.Kind, &i.AutomationDispatchedAt)
+	return i, err
+}
+
+const markEventAutomationDispatched = `-- name: MarkEventAutomationDispatched :exec
+UPDATE events SET automation_dispatched_at = now()
+WHERE id = $1 AND automation_dispatched_at IS NULL
+`
+
+func (q *Queries) MarkEventAutomationDispatched(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, markEventAutomationDispatched, id)
+	return err
+}
+
 const markEventNotified = `-- name: MarkEventNotified :exec
 UPDATE events SET notified_at = now() WHERE id = $1
 `
@@ -802,6 +776,42 @@ UPDATE events SET notified_at = now() WHERE id = $1
 func (q *Queries) MarkEventNotified(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, markEventNotified, id)
 	return err
+}
+
+const releaseIdempotencyKey = `-- name: ReleaseIdempotencyKey :exec
+DELETE FROM idempotency_keys WHERE subject = $1 AND key = $2 AND status_code = 0
+`
+
+type ReleaseIdempotencyKeyParams struct {
+	Subject string
+	Key     string
+}
+
+func (q *Queries) ReleaseIdempotencyKey(ctx context.Context, arg ReleaseIdempotencyKeyParams) error {
+	_, err := q.db.Exec(ctx, releaseIdempotencyKey, arg.Subject, arg.Key)
+	return err
+}
+
+const reserveIdempotencyKey = `-- name: ReserveIdempotencyKey :execrows
+
+INSERT INTO idempotency_keys (subject, key, request_hash, status_code, response)
+VALUES ($1, $2, $3, 0, '{}'::jsonb)
+ON CONFLICT DO NOTHING
+`
+
+type ReserveIdempotencyKeyParams struct {
+	Subject     string
+	Key         string
+	RequestHash []byte
+}
+
+// 幂等 -------------------------------------------------------------------
+func (q *Queries) ReserveIdempotencyKey(ctx context.Context, arg ReserveIdempotencyKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reserveIdempotencyKey, arg.Subject, arg.Key, arg.RequestHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const resolveEvents = `-- name: ResolveEvents :exec

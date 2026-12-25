@@ -9,6 +9,15 @@ import (
 	"context"
 )
 
+const deleteMachineRoles = `-- name: DeleteMachineRoles :exec
+DELETE FROM machine_roles WHERE host = $1
+`
+
+func (q *Queries) DeleteMachineRoles(ctx context.Context, host string) error {
+	_, err := q.db.Exec(ctx, deleteMachineRoles, host)
+	return err
+}
+
 const getMachineRoles = `-- name: GetMachineRoles :one
 SELECT host, roles, updated_at FROM machine_roles WHERE host = $1
 `
@@ -20,30 +29,12 @@ func (q *Queries) GetMachineRoles(ctx context.Context, host string) (MachineRole
 	return i, err
 }
 
-const lockMachineRoles = `-- name: LockMachineRoles :one
-SELECT host, roles, updated_at FROM machine_roles WHERE host = $1 FOR UPDATE
-`
-
-func (q *Queries) LockMachineRoles(ctx context.Context, host string) (MachineRole, error) {
-	row := q.db.QueryRow(ctx, lockMachineRoles, host)
-	var i MachineRole
-	err := row.Scan(&i.Host, &i.Roles, &i.UpdatedAt)
-	return i, err
-}
-
-const lockMachineRoleHost = `-- name: LockMachineRoleHost :exec
-SELECT pg_advisory_xact_lock(hashtextextended($1, 0))
-`
-
-func (q *Queries) LockMachineRoleHost(ctx context.Context, host string) error {
-	_, err := q.db.Exec(ctx, lockMachineRoleHost, host)
-	return err
-}
-
 const listMachineRoles = `-- name: ListMachineRoles :many
+
 SELECT host, roles, updated_at FROM machine_roles ORDER BY host
 `
 
+// Machine roles are labels keyed by the stable machine host name. A host may have both roles.
 func (q *Queries) ListMachineRoles(ctx context.Context) ([]MachineRole, error) {
 	rows, err := q.db.Query(ctx, listMachineRoles)
 	if err != nil {
@@ -64,6 +55,26 @@ func (q *Queries) ListMachineRoles(ctx context.Context) ([]MachineRole, error) {
 	return items, nil
 }
 
+const lockMachineRoleHost = `-- name: LockMachineRoleHost :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1, 0))
+`
+
+func (q *Queries) LockMachineRoleHost(ctx context.Context, hashtextextended string) error {
+	_, err := q.db.Exec(ctx, lockMachineRoleHost, hashtextextended)
+	return err
+}
+
+const lockMachineRoles = `-- name: LockMachineRoles :one
+SELECT host, roles, updated_at FROM machine_roles WHERE host = $1 FOR UPDATE
+`
+
+func (q *Queries) LockMachineRoles(ctx context.Context, host string) (MachineRole, error) {
+	row := q.db.QueryRow(ctx, lockMachineRoles, host)
+	var i MachineRole
+	err := row.Scan(&i.Host, &i.Roles, &i.UpdatedAt)
+	return i, err
+}
+
 const setMachineRoles = `-- name: SetMachineRoles :one
 INSERT INTO machine_roles (host, roles) VALUES ($1, $2)
 ON CONFLICT (host) DO UPDATE SET roles = EXCLUDED.roles, updated_at = now()
@@ -80,13 +91,4 @@ func (q *Queries) SetMachineRoles(ctx context.Context, arg SetMachineRolesParams
 	var i MachineRole
 	err := row.Scan(&i.Host, &i.Roles, &i.UpdatedAt)
 	return i, err
-}
-
-const deleteMachineRoles = `-- name: DeleteMachineRoles :exec
-DELETE FROM machine_roles WHERE host = $1
-`
-
-func (q *Queries) DeleteMachineRoles(ctx context.Context, host string) error {
-	_, err := q.db.Exec(ctx, deleteMachineRoles, host)
-	return err
 }

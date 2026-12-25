@@ -11,6 +11,36 @@ import (
 	"time"
 )
 
+const assignedUserIDsForNode = `-- name: AssignedUserIDsForNode :many
+SELECT DISTINCT u.id
+FROM users u
+JOIN plan_nodes pn ON pn.plan_id = u.plan_id AND pn.node_id = $1
+WHERE pn.entry_ids IS NULL OR cardinality(pn.entry_ids) > 0
+ORDER BY u.id
+`
+
+// Membership check for accounting reports. Keep users whose plan includes the node
+// even after expiry, ban, or quota exhaustion so already-spooled usage can be billed.
+func (q *Queries) AssignedUserIDsForNode(ctx context.Context, nodeID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, assignedUserIDsForNode, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const attachNode = `-- name: AttachNode :execrows
 INSERT INTO plan_nodes (plan_id, node_id, entry_ids) VALUES ($1, $2, $3::bigint[]) ON CONFLICT DO NOTHING
 `
@@ -70,34 +100,6 @@ func (q *Queries) AvailableUsersForNode(ctx context.Context, nodeID int64) ([]Av
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const assignedUserIDsForNode = `-- name: AssignedUserIDsForNode :many
-SELECT DISTINCT u.id
-FROM users u
-JOIN plan_nodes pn ON pn.plan_id = u.plan_id AND pn.node_id = $1
-WHERE pn.entry_ids IS NULL OR cardinality(pn.entry_ids) > 0
-ORDER BY u.id
-`
-
-func (q *Queries) AssignedUserIDsForNode(ctx context.Context, nodeID int64) ([]int64, error) {
-	rows, err := q.db.Query(ctx, assignedUserIDsForNode, nodeID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []int64{}
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -418,22 +420,6 @@ func (q *Queries) GetNode(ctx context.Context, id int64) (Node, error) {
 	return i, err
 }
 
-const getNodeForReport = `-- name: GetNodeForReport :one
-SELECT id, code, name, template_id, host, address, region, protocol, port, server_port, settings, rate, state, tags, sort, key_hash, key_cipher, allow_legacy_token, last_heartbeat_at, last_push_at, load, created_at, updated_at, version, backend, runtime, monthly_cost FROM nodes WHERE id = $1 FOR SHARE
-`
-
-func (q *Queries) GetNodeForReport(ctx context.Context, id int64) (Node, error) {
-	row := q.db.QueryRow(ctx, getNodeForReport, id)
-	var i Node
-	err := row.Scan(
-		&i.ID, &i.Code, &i.Name, &i.TemplateID, &i.Host, &i.Address, &i.Region, &i.Protocol,
-		&i.Port, &i.ServerPort, &i.Settings, &i.Rate, &i.State, &i.Tags, &i.Sort, &i.KeyHash,
-		&i.KeyCipher, &i.AllowLegacyToken, &i.LastHeartbeatAt, &i.LastPushAt, &i.Load, &i.CreatedAt,
-		&i.UpdatedAt, &i.Version, &i.Backend, &i.Runtime, &i.MonthlyCost,
-	)
-	return i, err
-}
-
 const getNodeByCode = `-- name: GetNodeByCode :one
 SELECT id, code, name, template_id, host, address, region, protocol, port, server_port, settings, rate, state, tags, sort, key_hash, key_cipher, allow_legacy_token, last_heartbeat_at, last_push_at, load, created_at, updated_at, version, backend, runtime, monthly_cost FROM nodes WHERE code = $1
 `
@@ -479,6 +465,45 @@ SELECT id, code, name, template_id, host, address, region, protocol, port, serve
 
 func (q *Queries) GetNodeByKeyHash(ctx context.Context, keyHash []byte) (Node, error) {
 	row := q.db.QueryRow(ctx, getNodeByKeyHash, keyHash)
+	var i Node
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Name,
+		&i.TemplateID,
+		&i.Host,
+		&i.Address,
+		&i.Region,
+		&i.Protocol,
+		&i.Port,
+		&i.ServerPort,
+		&i.Settings,
+		&i.Rate,
+		&i.State,
+		&i.Tags,
+		&i.Sort,
+		&i.KeyHash,
+		&i.KeyCipher,
+		&i.AllowLegacyToken,
+		&i.LastHeartbeatAt,
+		&i.LastPushAt,
+		&i.Load,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Version,
+		&i.Backend,
+		&i.Runtime,
+		&i.MonthlyCost,
+	)
+	return i, err
+}
+
+const getNodeForReport = `-- name: GetNodeForReport :one
+SELECT id, code, name, template_id, host, address, region, protocol, port, server_port, settings, rate, state, tags, sort, key_hash, key_cipher, allow_legacy_token, last_heartbeat_at, last_push_at, load, created_at, updated_at, version, backend, runtime, monthly_cost FROM nodes WHERE id = $1 FOR SHARE
+`
+
+func (q *Queries) GetNodeForReport(ctx context.Context, id int64) (Node, error) {
+	row := q.db.QueryRow(ctx, getNodeForReport, id)
 	var i Node
 	err := row.Scan(
 		&i.ID,

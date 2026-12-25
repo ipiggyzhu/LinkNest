@@ -26,15 +26,6 @@ func (q *Queries) AddWebAuthnCredential(ctx context.Context, arg AddWebAuthnCred
 	return err
 }
 
-const clearAuthFailures = `-- name: ClearAuthFailures :exec
-DELETE FROM auth_failures WHERE key = $1
-`
-
-func (q *Queries) ClearAuthFailures(ctx context.Context, key string) error {
-	_, err := q.db.Exec(ctx, clearAuthFailures, key)
-	return err
-}
-
 const cleanupAuthFailures = `-- name: CleanupAuthFailures :execrows
 DELETE FROM auth_failures
 WHERE window_start < now() - interval '1 day'
@@ -43,6 +34,19 @@ WHERE window_start < now() - interval '1 day'
 
 func (q *Queries) CleanupAuthFailures(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, cleanupAuthFailures)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const cleanupCLIGrants = `-- name: CleanupCLIGrants :execrows
+DELETE FROM cli_grants
+WHERE expires_at < now() - interval '1 day'
+`
+
+func (q *Queries) CleanupCLIGrants(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, cleanupCLIGrants)
 	if err != nil {
 		return 0, err
 	}
@@ -63,17 +67,13 @@ func (q *Queries) CleanupPasswordResets(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
-const cleanupCLIGrants = `-- name: CleanupCLIGrants :execrows
-DELETE FROM cli_grants
-WHERE expires_at < now() - interval '1 day'
+const clearAuthFailures = `-- name: ClearAuthFailures :exec
+DELETE FROM auth_failures WHERE key = $1
 `
 
-func (q *Queries) CleanupCLIGrants(ctx context.Context) (int64, error) {
-	result, err := q.db.Exec(ctx, cleanupCLIGrants)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) ClearAuthFailures(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, clearAuthFailures, key)
+	return err
 }
 
 const consumeCLIGrant = `-- name: ConsumeCLIGrant :one
