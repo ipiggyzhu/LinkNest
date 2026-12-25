@@ -1,0 +1,89 @@
+# LinkNest 一键部署用的 Compose 文件。参数放在同目录的 .env（install.sh 会生成），没有 .env 时取下面的默认值。
+# - 想改这个文件里的东西，写在 docker-compose.override.yaml 里：install.sh 升级时会覆盖本文件（留 .bak 备份），不会动 override。
+# - 从源码构建镜像：docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: linknest
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-linknest}
+      POSTGRES_DB: linknest
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U linknest -d linknest"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  server:
+    image: ${LINKNEST_IMAGE:-ghcr.io/ipiggyzhu/linknest-server}:${LINKNEST_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      LINKNEST_CONFIG: /app/config.yaml
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 3
+
+  # 反向代理与自动签发证书；前端已嵌入 server 镜像。域名来自 .env，见 Caddyfile。
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - server
+    environment:
+      LINKNEST_API_HOST: ${LINKNEST_API_HOST:-api.example.com}
+      LINKNEST_ADMIN_HOST: ${LINKNEST_ADMIN_HOST:-admin.example.com}
+      LINKNEST_PORTAL_HOST: ${LINKNEST_PORTAL_HOST:-my.example.com}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy-data:/data
+
+  # 每天备份一次数据库，保留 14 天。备份目录请再同步到另一台机器。
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    # The install script keeps this directory private (0700). Root can traverse it,
+    # and umask below keeps each archive private (0600).
+    user: "0:0"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-linknest}
+    volumes:
+      - ./backups:/backups
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        umask 077
+        backup_once() {
+          stamp="$$(date +%Y%m%d-%H%M%S)"
+          tmp="/backups/.linknest-$${stamp}.dump.tmp"
+          dest="/backups/linknest-$${stamp}.dump"
+          if pg_dump -h postgres -U linknest -Fc linknest > "$$tmp" && test -s "$$tmp" && chmod 600 "$$tmp" && mv "$$tmp" "$$dest"; then
+            find /backups -name 'linknest-*.dump' -mtime +14 -delete
+          else
+            echo "$$(date -Is) backup failed; keeping previous archives" >&2
+            rm -f "$$tmp"
+          fi
+        }
+        while true; do
+          backup_once
+          sleep 86400
+        done

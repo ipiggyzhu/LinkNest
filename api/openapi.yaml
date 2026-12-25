@@ -1,0 +1,2364 @@
+openapi: 3.1.0
+info:
+  title: LinkNest API
+  version: 0.2.0
+  description: |
+    LinkNest（链巢）的 API 契约。x-risk 是接口声明的风险等级；写接口的实际等级由变更计划按影响面决定。
+    x-access 说明鉴权方式：admin（运营者会话或 CLI / Agent token）、operator（只接受运营者会话）、portal（终端用户会话）、machine（linknest-node 的机器 token）、public。
+    原生节点协议（/api/v1/node/*）的报文定义见 Go 包 github.com/ipiggyzhu/linknest/nodeapi。
+servers:
+  - url: /
+components:
+  securitySchemes:
+    token:
+      type: http
+      scheme: bearer
+    operatorSession:
+      type: apiKey
+      in: cookie
+      name: linknest_admin
+    portalSession:
+      type: apiKey
+      in: cookie
+      name: linknest_portal
+    machineToken:
+      type: http
+      scheme: bearer
+      description: linknest-node 凭注册码换取的机器 token
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: {type: string}
+      description: 同一个 key 重复提交返回首次结果；换了请求内容返回 422
+    XActor:
+      name: X-Actor
+      in: header
+      required: false
+      schema: {type: string}
+      description: 调用方自报的身份（例如某个 Agent 会话），只写入审计，不参与权限判断
+  schemas:
+    MachineRef:
+      type: object
+      required: [id, code, name]
+      properties:
+        id: {type: integer}
+        code: {type: string}
+        name: {type: string}
+    MachineSummary:
+      type: object
+      required: [host, status, connected, roles, nodes]
+      properties:
+        host: {type: string, description: 机器名，也是节点的 host}
+        status: {type: string, enum: [enrolled, pending_enroll, not_enrolled, revoked]}
+        connected: {type: boolean}
+        roles:
+          type: array
+          description: 机器角色标签，可为空，也可同时包含 front 和 landing
+          items: {type: string, enum: [front, landing]}
+        hostname: {type: string}
+        agent_version: {type: string}
+        kernel: {type: string}
+        enrolled_at: {type: [string, "null"], format: date-time}
+        last_seen_at: {type: [string, "null"], format: date-time}
+        nodes: {type: array, items: {$ref: '#/components/schemas/MachineRef'}}
+        version: {type: integer}
+        network: {type: [object, "null"], additionalProperties: true}
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          required: [code, message, retryable]
+          properties:
+            code: {type: string}
+            message: {type: string}
+            hint: {type: string}
+            retryable: {type: boolean}
+    ChangePlan:
+      type: object
+      properties:
+        change_id: {type: string}
+        kind: {type: string}
+        summary: {type: string}
+        plan: {type: array, items: {type: string}}
+        impact: {type: object, properties: {users: {type: integer}, nodes: {type: integer}}}
+        diff: {type: array, items: {type: object, properties: {field: {type: string}, before: {}, after: {}}}}
+        targets: {type: array, items: {type: object, properties: {type: {type: string}, id: {type: integer}, version: {type: integer}}}}
+        declared_risk: {type: string, enum: [read, normal, sensitive, forbidden]}
+        risk: {type: string, enum: [read, normal, sensitive, forbidden]}
+        risk_reason: {type: string}
+        status: {type: string, enum: [planned, pending_approval, applied, rejected, expired, stale, failed]}
+        expires_at: {type: string, format: date-time}
+        approval_id: {type: string}
+        result: {}
+        error: {type: string}
+    # ---- 落地访问统计 ----
+    DestinationRanking:
+      type: object
+      required: [enabled, retention_days, since, period, total, items]
+      properties:
+        enabled: {type: boolean, description: monitoring.destinations.enabled；关闭后不再有新数据，已有数据按保留期限清理}
+        retention_days: {type: integer}
+        since: {type: string, format: date-time, description: 统计起点（整点）}
+        period: {type: string, description: 请求的时间段，例如 24h}
+        node: {type: object, properties: {id: {type: integer}, code: {type: string}, name: {type: string}}}
+        user: {type: object, properties: {id: {type: integer}, email: {type: string}}}
+        user_id: {type: [integer, "null"]}
+        node_id: {type: [integer, "null"]}
+        total: {type: object, properties: {up: {type: integer}, down: {type: integer}, bytes: {type: integer}, conns: {type: integer}, destinations: {type: integer}}}
+        items:
+          type: array
+          items:
+            type: object
+            required: [kind, dest, up, down, bytes, conns]
+            properties:
+              kind: {type: string, enum: [domain, ip, other]}
+              dest: {type: string, description: 可注册域名或 IP；other 为「其他」}
+              up: {type: integer}
+              down: {type: integer}
+              bytes: {type: integer}
+              conns: {type: integer}
+              merged: {type: integer, description: 只在 other 上：被合并的目标数}
+              users: {type: integer, description: 节点视图：访问过这个目标的用户数}
+              nodes: {type: integer, description: 用户视图：经过的节点数}
+paths:
+  /api/v1/tools:
+    get:
+      operationId: get_tools
+      summary: "Agent 工具清单（与 /skill.md 同源）"
+      x-risk: read
+      x-access: public
+      security: []
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/openapi.yaml:
+    get:
+      operationId: get_openapi_yaml
+      summary: "API 契约"
+      x-risk: read
+      x-access: public
+      security: []
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/passkey/register:begin:
+    post:
+      operationId: post_auth_passkey_register_begin
+      summary: "开始注册 passkey（凭邀请）"
+      x-risk: normal
+      x-access: public
+      security: []
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/passkey/register:finish:
+    post:
+      operationId: post_auth_passkey_register_finish
+      summary: "完成注册 passkey"
+      x-risk: normal
+      x-access: public
+      security: []
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/passkey/login:begin:
+    post:
+      operationId: post_auth_passkey_login_begin
+      summary: "开始 passkey 登录"
+      x-risk: normal
+      x-access: public
+      security: []
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/passkey/login:finish:
+    post:
+      operationId: post_auth_passkey_login_finish
+      summary: "完成 passkey 登录"
+      x-risk: normal
+      x-access: public
+      security: []
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/logout:
+    post:
+      operationId: post_auth_logout
+      summary: "退出登录；带 Bearer token 时吊销这个 token"
+      x-risk: normal
+      x-access: public
+      security: []
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/me:
+    get:
+      operationId: get_auth_me
+      summary: "当前调用方"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/passkeys:begin:
+    post:
+      operationId: post_auth_passkeys_begin
+      summary: "再添加一把 passkey"
+      x-risk: normal
+      x-access: operator
+      security: [{operatorSession: []}]
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/passkeys:finish:
+    post:
+      operationId: post_auth_passkeys_finish
+      summary: "完成添加 passkey"
+      x-risk: normal
+      x-access: operator
+      security: [{operatorSession: []}]
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/cli/grants:
+    post:
+      operationId: post_auth_cli_grants
+      summary: "CLI 发起授权"
+      x-risk: normal
+      x-access: public
+      security: []
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/cli/grants/{id}:token:
+    post:
+      operationId: post_auth_cli_grants_id_token
+      summary: "CLI 轮询换取 token"
+      x-risk: normal
+      x-access: public
+      security: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/cli/grants/{id}:
+    get:
+      operationId: get_auth_cli_grants_id
+      summary: "查看授权请求"
+      x-risk: read
+      x-access: operator
+      security: [{operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/cli/grants/{id}:approve:
+    post:
+      operationId: post_auth_cli_grants_id_approve
+      summary: "批准 CLI 授权"
+      x-risk: normal
+      x-access: operator
+      security: [{operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/cli/grants/{id}:deny:
+    post:
+      operationId: post_auth_cli_grants_id_deny
+      summary: "拒绝 CLI 授权"
+      x-risk: normal
+      x-access: operator
+      security: [{operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/tokens:
+    get:
+      operationId: get_auth_tokens
+      summary: "已签发的 token"
+      x-risk: read
+      x-access: operator
+      security: [{operatorSession: []}]
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/tokens/{id}:
+    delete:
+      operationId: delete_auth_tokens_id
+      summary: "吊销 token"
+      x-risk: normal
+      x-access: operator
+      security: [{operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/auth/telegram:bind:
+    post:
+      operationId: post_auth_telegram_bind
+      summary: "生成 Telegram 绑定码"
+      x-risk: normal
+      x-access: operator
+      security: [{operatorSession: []}]
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/status:
+    get:
+      operationId: get_status
+      summary: "系统总览：需要处理的事、节点、用户、用量"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/events:
+    get:
+      operationId: get_events
+      summary: "事件列表；Accept: text/event-stream 时持续推送"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/audit:
+    get:
+      operationId: get_audit
+      summary: "审计日志"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/stats/usage:
+    get:
+      operationId: get_stats_usage
+      summary: "今日用量"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/templates:
+    get:
+      operationId: get_templates
+      summary: "节点模板列表"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    post:
+      operationId: post_templates
+      summary: "新建节点模板"
+      x-risk: normal
+      x-access: admin
+      x-operation: template.create
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "code": {"type": "string"}, "name": {"type": "string"}, "region": {"type": "string"}, "protocol": {"type": "string", "enum": ["vless", "vmess", "trojan", "shadowsocks", "hysteria", "tuic", "anytls"]}, "port_min": {"type": "integer"}, "port_max": {"type": "integer"}, "settings": {"type": "object", "description": "协议设置，结构与 Xboard 的 protocol_settings 一致"}, "rate": {"type": "number"}}, "required": ["code", "name", "protocol", "port_min", "port_max"]}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/templates/{id}:
+    get:
+      operationId: get_templates_id
+      summary: "节点模板详情"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    patch:
+      operationId: patch_templates_id
+      summary: "修改节点模板"
+      x-risk: normal
+      x-access: admin
+      x-operation: template.update
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "name": {"type": "string"}, "region": {"type": "string"}, "port_min": {"type": "integer"}, "port_max": {"type": "integer"}, "settings": {"type": "object"}, "rate": {"type": "number"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/nodes:
+    get:
+      operationId: get_nodes
+      summary: "节点列表"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/nodes/{id}:
+    get:
+      operationId: get_nodes_id
+      summary: "节点详情"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    patch:
+      operationId: patch_nodes_id
+      summary: "修改节点"
+      x-risk: normal
+      x-access: admin
+      x-operation: node.update
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "name": {"type": "string"}, "host": {"type": "string", "description": "节点所在的机器（tolato 中的机器名）；从 Xboard 导入的节点要先填上才能改由 linknest-node 承载"}, "address": {"type": "string"}, "port": {"type": "integer", "description": "客户端连接的对外端口"}, "server_port": {"type": "integer", "description": "节点实际监听的端口；与 port 分别修改"}, "rate": {"type": "number"}, "tags": {"type": "array", "items": {"type": "string"}}, "settings": {"type": "object"}, "sort": {"type": "integer"}, "backend": {"type": "string", "enum": ["native", "uniproxy"]}, "monthly_cost": {"type": "integer", "description": "每月成本（分），只用于成本报表"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    delete:
+      operationId: delete_nodes_id
+      summary: "删除节点"
+      x-risk: sensitive
+      x-access: admin
+      x-operation: node.delete
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/nodes/{id}/install-cmd:
+    get:
+      operationId: get_nodes_id_install_cmd
+      summary: "节点后端安装命令（含节点密钥，需要可写 token）"
+      x-risk: normal
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/nodes:provision:
+    post:
+      operationId: post_nodes_provision
+      summary: "意图级上节点：建节点并挂到套餐"
+      x-risk: normal
+      x-access: admin
+      x-operation: node.provision
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "template": {"type": "string", "description": "ID 或代号"}, "host": {"type": "string", "description": "tolato 中的机器名；与 address 二选一"}, "address": {"type": "string", "description": "客户端连接地址；不传时从 tolato 查询"}, "plans": {"type": "array", "items": {"type": "string", "description": "ID 或代号"}}, "name": {"type": "string"}, "code": {"type": "string"}, "port": {"type": "integer"}, "region": {"type": "string"}, "backend": {"type": "string", "enum": ["native", "uniproxy"], "description": "native 为 linknest-node，uniproxy 为 V2bX / XrayR；不传时机器已接入 linknest-node 则为 native"}}, "required": ["template", "plans"]}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/nodes/{id}:attach:
+    post:
+      operationId: post_nodes_id_attach
+      summary: "把节点挂到套餐"
+      x-risk: normal
+      x-access: admin
+      x-operation: node.attach
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "plan": {"type": "string", "description": "ID 或代号"}, "entries": {"type": "array", "items": {"type": "integer"}, "description": "这个套餐只下发节点的这些入口（入口 ID，至少一个）；不传表示全部入口，以后新加的也下发"}}, "required": ["plan"]}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/nodes/{id}:set-entries:
+    post:
+      operationId: post_nodes_id_set_entries
+      summary: "修改套餐下发节点的哪些入口"
+      x-risk: normal
+      x-access: admin
+      x-operation: node.set_entries
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "plan": {"type": "string", "description": "ID 或代号；节点必须已挂在这个套餐上"}, "entries": {"type": ["array", "null"], "items": {"type": "integer"}, "description": "只下发这些入口（入口 ID，至少一个）；null 或不传表示全部入口"}}, "required": ["plan"]}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/nodes/{id}:detach:
+    post:
+      operationId: post_nodes_id_detach
+      summary: "把节点从套餐卸载"
+      x-risk: normal
+      x-access: admin
+      x-operation: node.detach
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "plan": {"type": "string", "description": "ID 或代号"}}, "required": ["plan"]}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/nodes/{id}:rotate-key:
+    post:
+      operationId: post_nodes_id_rotate_key
+      summary: "轮换节点密钥"
+      x-risk: normal
+      x-access: admin
+      x-operation: node.rotate_key
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/machines:
+    get:
+      operationId: get_machines
+      summary: "机器列表：接入状态与承载的节点"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/MachineSummary'}}}}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/machines/{id}:
+    get:
+      operationId: get_machines_id
+      summary: "机器详情"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 机器名，与节点的 host 一致}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功, content: {application/json: {schema: {$ref: '#/components/schemas/MachineSummary'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/machines/{id}/install-cmd:
+    get:
+      operationId: get_machines_id_install_cmd
+      summary: "linknest-node 安装命令（含一次性注册码，需要可写 token）"
+      x-risk: normal
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/machines/{id}:revoke:
+    post:
+      operationId: post_machines_id_revoke
+      summary: "吊销机器的 linknest-node 凭证"
+      x-risk: normal
+      x-access: admin
+      x-operation: machine.revoke
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  # ---- 中转线路（docs/relay.md）----------------------------------------
+  /api/v1/machines/{id}/network:
+    patch:
+      operationId: patch_machines_id_network
+      summary: "设置机器的网络属性：对外地址、端口段（NAT 映射）、转发模式（改已在使用的入口地址时为敏感）"
+      x-risk: normal
+      x-access: admin
+      x-operation: machine.set_network
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 机器名}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "public_address": {"type": "string", "description": "别的机器和客户端连它用的地址（IP 或域名）；空串表示用 tolato 上报的 IP"}, "port_ranges": {"type": "array", "items": {"type": "object", "properties": {"local": {"type": "string", "description": "本机端口段，例如 40000-49999"}, "public_from": {"type": "integer", "description": "NAT 映射时外网端口起点，对应本机段的起点"}}, "required": ["local"]}, "description": "可分配的端口段；空数组为默认段 40000-49999"}, "nat": {"type": "boolean", "description": "为 true 时只在 port_ranges 内分配"}, "forward_mode": {"type": "string", "enum": ["auto", "nft", "userspace"]}, "reserved_ports": {"type": "array", "items": {"type": "object", "properties": {"local": {"type": "string", "description": "本机端口段，例如 40000-49999"}, "public_from": {"type": "integer", "description": "NAT 映射时外网端口起点，对应本机段的起点"}}, "required": ["local"]}, "description": "机器上现有规则占用的端口段，分配时避开"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/machines/{id}/roles:
+    patch:
+      operationId: patch_machines_id_roles
+      summary: 设置机器的前置和落地角色标签
+      description: 角色只影响机器图的分类和 machine.link 校验；一台机器可以同时有 front 与 landing。传空数组清除全部角色。
+      x-risk: normal
+      x-access: admin
+      x-operation: machine.set_roles
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 机器名，与节点的 host 一致}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roles]
+              properties:
+                dry_run: {type: boolean}
+                instruction: {type: string}
+                roles:
+                  type: array
+                  uniqueItems: true
+                  items: {type: string, enum: [front, landing]}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/routes:
+    get:
+      operationId: get_routes
+      summary: "线路列表：跳、入口状态、今日与本月流量"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    post:
+      operationId: post_routes
+      summary: "新建线路（有序的中转机器列表）"
+      x-risk: normal
+      x-access: admin
+      x-operation: route.create
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "code": {"type": "string"}, "name": {"type": "string", "description": "订阅里入口名为「节点名 · 线路名」"}, "hops": {"type": "array", "items": {"type": "string"}, "description": "机器名，按客户端到落地的顺序"}, "entry_peers": {"type": "array", "items": {"type": "string"}, "description": "入口组：和第一跳一起承担入口的其他机器，共用 entry_address，每个入口在这些机器上用同一个对外端口"}, "entry_address": {"type": "string", "description": "订阅里的入口地址（解析到入口组机器的域名）；有 entry_peers 时必填"}}, "required": ["code", "name", "hops"]}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/machine-links:
+    post:
+      operationId: post_machine_links
+      summary: 连接前置机与落地机，并自动创建节点入口
+      description: 默认连接落地机上的全部现有节点；nodes 可指定其中一部分。以后新增节点不会自动加入，可再次调用补连。
+      x-risk: normal
+      x-access: admin
+      x-operation: machine.link
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [front_machine, landing_machine]
+              properties:
+                dry_run: {type: boolean, description: "true 时只预演线路、端口和受影响用户"}
+                instruction: {type: string}
+                front_machine: {type: string, description: 已接入 linknest-node 且带 front 标签的机器名}
+                landing_machine: {type: string, description: 带 landing 标签、并承载节点的机器名}
+                nodes:
+                  type: array
+                  description: 节点 ID 或代号。省略或传空数组时连接落地机上的全部现有节点。
+                  items:
+                    oneOf:
+                      - {type: integer}
+                      - {type: string}
+                name: {type: string, description: 可选线路名，默认“前置机 → 落地机”}
+      responses:
+        '200':
+          description: 预演结果或已执行的变更计划
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChangePlan'}
+        '202':
+          description: 敏感操作，已生成审批
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChangePlan'}
+        default:
+          description: 错误
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+  /api/v1/routes/traffic:
+    get:
+      operationId: get_routes_traffic
+      summary: "全部线路每天的流量"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+        - {name: days, in: query, schema: {type: integer, default: 7}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/routes:discover:
+    post:
+      operationId: post_routes_discover
+      summary: "链路发现（只读）：按各机器的转发现状从入口追到落地节点"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"node": {"type": "string"}, "entry": {"type": "integer"}, "host": {"type": "string"}, "port": {"type": "integer"}, "snapshots": {"type": "object", "additionalProperties": {"type": "string"}, "description": "机器名 → 在该机器上执行 discover_command 的输出；为空时返回 discover_command"}}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/routes/{id}:
+    get:
+      operationId: get_routes_id
+      summary: "线路详情：入口、各跳转发与探测"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 线路 ID 或代号}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    patch:
+      operationId: patch_routes_id
+      summary: "修改线路名称、跳（已有入口时就地增删跳，保留的跳不变）或入口组"
+      x-risk: normal
+      x-access: admin
+      x-operation: route.update
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 线路 ID 或代号}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "name": {"type": "string"}, "hops": {"type": "array", "items": {"type": "string"}}, "entry_peers": {"type": "array", "items": {"type": "string"}, "description": "完整的新入口组成员列表，空数组取消入口组；已有入口时给新成员建镜像转发，不能与 hops 同时修改"}, "entry_address": {"type": "string", "description": "入口地址"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    delete:
+      operationId: delete_routes_id
+      summary: "删除线路（没有入口时）"
+      x-risk: sensitive
+      x-access: admin
+      x-operation: route.delete
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 线路 ID 或代号}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/routes/{id}/traffic:
+    get:
+      operationId: get_routes_id_traffic
+      summary: "线路每天的流量"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 线路 ID 或代号}
+        - $ref: '#/components/parameters/XActor'
+        - {name: days, in: query, schema: {type: integer, default: 7}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/routes/{id}:apply:
+    post:
+      operationId: post_routes_id_apply
+      summary: "让套餐或指定节点经这条线路各开一个入口"
+      x-risk: normal
+      x-access: admin
+      x-operation: route.apply
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 线路 ID 或代号}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "plan": {"type": "string", "description": "套餐 ID 或代号"}, "nodes": {"type": "array", "items": {"type": "string"}}, "suffix": {"type": "string", "description": "入口名后缀，默认线路名"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/nodes/{id}/entries:
+    get:
+      operationId: get_nodes_id_entries
+      summary: "节点的入口：链路、状态与今日流量"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 节点 ID 或代号}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    post:
+      operationId: post_nodes_id_entries
+      summary: "给节点加入口：直连、经线路（自动分配端口）、手写转发或自定义地址"
+      x-risk: normal
+      x-access: admin
+      x-operation: entry.add
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 节点 ID 或代号}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "route": {"type": "string", "description": "线路 ID 或代号；不传时为直连或自定义地址入口"}, "suffix": {"type": "string"}, "name": {"type": "string", "description": "订阅里的完整名称，覆盖「节点名 · 后缀」"}, "address": {"type": "string", "description": "自定义入口地址（例如 IPLC）；中转入口时覆盖第一跳地址"}, "port": {"type": "integer"}, "sort": {"type": "integer"}, "enabled": {"type": "boolean"}, "manual": {"type": "boolean", "description": "登记运营者手写的转发，不下发、不计流量"}, "forwards": {"type": "array", "items": {"type": "object", "properties": {"machine": {"type": "string"}, "listen_port": {"type": "integer"}, "public_port": {"type": "integer"}, "target_host": {"type": "string"}, "target_port": {"type": "integer"}}, "required": ["listen_port", "target_host", "target_port"]}}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/nodes/{id}/entries/{entry}:
+    delete:
+      operationId: delete_nodes_id_entries_entry
+      summary: "删除入口并释放端口"
+      x-risk: sensitive
+      x-access: admin
+      x-operation: entry.delete
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 节点 ID 或代号}
+        - {name: entry, in: path, required: true, schema: {type: string}, description: 入口 ID}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/nodes/{id}/entries/{entry}:enable:
+    post:
+      operationId: post_nodes_id_entries_entry_enable
+      summary: "启用入口"
+      x-risk: normal
+      x-access: admin
+      x-operation: entry.enable
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 节点 ID 或代号}
+        - {name: entry, in: path, required: true, schema: {type: string}, description: 入口 ID}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/nodes/{id}/entries/{entry}:disable:
+    post:
+      operationId: post_nodes_id_entries_entry_disable
+      summary: "停用入口"
+      x-risk: sensitive
+      x-access: admin
+      x-operation: entry.disable
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 节点 ID 或代号}
+        - {name: entry, in: path, required: true, schema: {type: string}, description: 入口 ID}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/nodes/{id}/entries/{entry}:adopt:
+    post:
+      operationId: post_nodes_id_entries_entry_adopt
+      summary: "把自定义入口登记为经过线路的手写转发（链路发现确认后）"
+      x-risk: normal
+      x-access: admin
+      x-operation: entry.adopt
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 节点 ID 或代号}
+        - {name: entry, in: path, required: true, schema: {type: string}, description: 入口 ID}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "route": {"type": "string"}, "forwards": {"type": "array", "items": {"type": "object", "properties": {"machine": {"type": "string"}, "listen_port": {"type": "integer"}, "public_port": {"type": "integer"}, "target_host": {"type": "string"}, "target_port": {"type": "integer"}}, "required": ["listen_port", "target_host", "target_port"]}}}, "required": ["route", "forwards"]}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  # ---- 中转线路结束 ----------------------------------------------------
+  /api/v1/node/enroll:
+    post:
+      operationId: post_node_enroll
+      summary: "linknest-node 凭注册码换取机器 token"
+      x-risk: normal
+      x-access: public
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"code": {"type": "string"}, "hostname": {"type": "string"}, "version": {"type": "string"}}, "required": ["code"]}
+      responses:
+        '200': {description: 机器名与机器 token（只返回这一次）}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/node/sync:
+    post:
+      operationId: post_node_sync
+      summary: "linknest-node 同步节点配置与用户"
+      x-risk: normal
+      x-access: machine
+      security: [{machineToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "description": "nodeapi.SyncRequest：本地已应用的 config_rev / users_rev"}
+      responses:
+        '200': {description: nodeapi.SyncResponse：有变化的节点（配置、全量或增量用户）、已移除的节点、运行参数}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/node/report:
+    post:
+      operationId: post_node_report
+      summary: "linknest-node 上报流量、在线 IP 与运行状态"
+      x-risk: normal
+      x-access: machine
+      security: [{machineToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "description": "nodeapi.ReportRequest：同一个 spool 内 seq 严格递增，按 机器 + spool + seq 去重"}
+      responses:
+        '200': {description: nodeapi.ReportResponse：已确认的 seq；duplicate 为 true 表示这一批之前已入账}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/node/ws:
+    get:
+      operationId: get_node_ws
+      summary: "linknest-node 的推送通道（WebSocket）"
+      x-risk: read
+      x-access: machine
+      security: [{machineToken: []}]
+      responses:
+        '101': {description: '升级为 WebSocket；节点配置或用户变化时推送 {"type": "changed"}'}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/plans:
+    get:
+      operationId: get_plans
+      summary: "套餐列表"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    post:
+      operationId: post_plans
+      summary: "新建套餐（带价格时为敏感）"
+      x-risk: normal
+      x-access: admin
+      x-operation: plan.create
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "code": {"type": "string"}, "name": {"type": "string"}, "transfer_gb": {"type": "number"}, "reset_method": {"type": "string", "enum": ["purchase_day", "calendar_month", "never"]}, "device_limit": {"type": "integer"}, "speed_limit_mbps": {"type": "integer"}, "prices": {"type": "object", "additionalProperties": {"type": "integer"}, "description": "周期 → 金额（最小货币单位）；带价格时为敏感操作"}, "sellable": {"type": "boolean"}, "rollout_prices": {"type": "object", "description": "灰度价格（分），落在灰度范围内的用户按它下单", "additionalProperties": {"type": "integer"}}, "rollout_percent": {"type": "integer", "description": "灰度比例 0–100"}, "rule_profile": {"type": "string", "description": "默认分流规则代号；不填用内置规则"}}, "required": ["code", "name", "transfer_gb"]}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/plans/{id}:
+    get:
+      operationId: get_plans_id
+      summary: "套餐详情"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    patch:
+      operationId: patch_plans_id
+      summary: "修改套餐（改价格时为敏感）"
+      x-risk: normal
+      x-access: admin
+      x-operation: plan.update
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "name": {"type": "string"}, "transfer_gb": {"type": "number"}, "reset_method": {"type": "string", "enum": ["purchase_day", "calendar_month", "never"]}, "device_limit": {"type": "integer"}, "speed_limit_mbps": {"type": "integer"}, "prices": {"type": "object", "additionalProperties": {"type": "integer"}, "description": "改价格时为敏感操作"}, "sellable": {"type": "boolean"}, "apply_to_users": {"type": "boolean", "description": "把新的流量额度同步给这个套餐下的所有用户"}, "rollout_prices": {"type": "object", "description": "灰度价格（分），落在灰度范围内的用户按它下单", "additionalProperties": {"type": "integer"}}, "rollout_percent": {"type": "integer", "description": "灰度比例 0–100"}, "promote_rollout": {"type": "boolean", "description": "把灰度价格转为正式价格并结束灰度"}, "end_rollout": {"type": "boolean", "description": "结束灰度，恢复原价"}, "rule_profile": {"type": "string", "description": "默认分流规则代号；空字符串清除，改用内置规则"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    delete:
+      operationId: delete_plans_id
+      summary: "删除套餐"
+      x-risk: sensitive
+      x-access: admin
+      x-operation: plan.delete
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/users:
+    get:
+      operationId: get_users
+      summary: "用户列表"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    post:
+      operationId: post_users
+      summary: "新建用户"
+      x-risk: normal
+      x-access: admin
+      x-operation: user.create
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "email": {"type": "string"}, "password": {"type": "string"}, "plan": {"type": "string", "description": "ID 或代号"}, "expires_at": {"type": "string", "format": "date-time"}, "days": {"type": "integer"}, "transfer_gb": {"type": "number"}, "device_limit": {"type": "integer"}, "speed_limit_mbps": {"type": "integer"}}, "required": ["email", "plan"]}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/users/{id}:
+    get:
+      operationId: get_users_id
+      summary: "用户详情"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    patch:
+      operationId: patch_users_id
+      summary: "修改用户（换套餐、续期、限速、封禁）"
+      x-risk: normal
+      x-access: admin
+      x-operation: user.update
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "plan": {"type": "string", "description": "ID 或代号"}, "expires_at": {"type": "string", "format": "date-time"}, "never_expire": {"type": "boolean"}, "extend_days": {"type": "integer", "description": "续期天数，从当前到期日接着算"}, "transfer_gb": {"type": "number"}, "device_limit": {"type": "integer"}, "speed_limit_mbps": {"type": "integer"}, "banned": {"type": "boolean"}, "rule_profile": {"type": "string", "description": "用户自选的分流规则代号；空字符串清除，改回跟随套餐"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    delete:
+      operationId: delete_users_id
+      summary: "删除用户"
+      x-risk: sensitive
+      x-access: admin
+      x-operation: user.delete
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/users/{id}:reset-traffic:
+    post:
+      operationId: post_users_id_reset_traffic
+      summary: "重置用户流量"
+      x-risk: normal
+      x-access: admin
+      x-operation: user.reset_traffic
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/users/{id}:reset-token:
+    post:
+      operationId: post_users_id_reset_token
+      summary: "重置用户订阅"
+      x-risk: normal
+      x-access: admin
+      x-operation: user.reset_token
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/changes/{id}:
+    get:
+      operationId: get_changes_id
+      summary: "变更计划详情"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/changes/{id}:apply:
+    post:
+      operationId: post_changes_id_apply
+      summary: "执行预演好的变更计划（敏感计划转为审批）"
+      x-risk: normal
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/approvals:
+    get:
+      operationId: get_approvals
+      summary: "审批列表"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/approvals/{id}:
+    get:
+      operationId: get_approvals_id
+      summary: "审批详情"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/approvals/{id}:approve-begin:
+    post:
+      operationId: post_approvals_id_approve_begin
+      summary: "开始批准：返回 passkey 验证参数"
+      x-risk: sensitive
+      x-access: operator
+      security: [{operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/approvals/{id}:approve:
+    post:
+      operationId: post_approvals_id_approve
+      summary: "批准并执行（请求体带 passkey 断言）"
+      x-risk: sensitive
+      x-access: operator
+      security: [{operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/approvals/{id}:reject:
+    post:
+      operationId: post_approvals_id_reject
+      summary: "拒绝"
+      x-risk: normal
+      x-access: operator
+      security: [{operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/session:
+    post:
+      operationId: post_me_session
+      summary: "终端用户登录"
+      x-risk: normal
+      x-access: public
+      security: []
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    delete:
+      operationId: delete_me_session
+      summary: "终端用户退出"
+      x-risk: normal
+      x-access: portal
+      security: [{portalSession: []}]
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/password:forgot:
+    post:
+      operationId: post_me_password_forgot
+      summary: "发送找回密码邮件"
+      x-risk: normal
+      x-access: public
+      security: []
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/password:reset:
+    post:
+      operationId: post_me_password_reset
+      summary: "凭邮件令牌设置新密码"
+      x-risk: normal
+      x-access: public
+      security: []
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/password:
+    put:
+      operationId: put_me_password
+      summary: "修改密码"
+      x-risk: normal
+      x-access: portal
+      security: [{portalSession: []}]
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/subscription:
+    get:
+      operationId: get_me_subscription
+      summary: "我的订阅：套餐、用量、到期、订阅链接"
+      x-risk: read
+      x-access: portal
+      security: [{portalSession: []}]
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/subscription:reset-token:
+    post:
+      operationId: post_me_subscription_reset_token
+      summary: "重置订阅链接"
+      x-risk: normal
+      x-access: portal
+      security: [{portalSession: []}]
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/audit/export:
+    get:
+      operationId: get_audit_export
+      summary: "导出审计日志（CSV 或 JSON，支持按时间、动作筛选）"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: q, in: query, required: false, schema: {type: string}}
+        - {name: entry, in: query, required: false, schema: {type: string}}
+        - {name: result, in: query, required: false, schema: {type: string}}
+        - {name: target, in: query, required: false, schema: {type: string}}
+        - {name: action, in: query, required: false, schema: {type: string}}
+        - {name: since, in: query, required: false, schema: {type: string}}
+        - {name: until, in: query, required: false, schema: {type: string}}
+        - {name: format, in: query, required: false, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/reports/traffic:
+    get:
+      operationId: get_reports_traffic
+      summary: "流量报表：每日流量与用量最多的用户"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: days, in: query, required: false, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/reports/revenue:
+    get:
+      operationId: get_reports_revenue
+      summary: "收入报表：每日收入、退款、按套餐汇总"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: days, in: query, required: false, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/reports/nodes:
+    get:
+      operationId: get_reports_nodes
+      summary: "节点成本报表：流量、成本与每 GB 成本"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: days, in: query, required: false, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/plans/{id}/revisions:
+    get:
+      operationId: get_plans_id_revisions
+      summary: "套餐历史版本"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/rule-profiles:
+    get:
+      operationId: get_rule_profiles
+      summary: "分流规则列表"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    post:
+      operationId: post_rule_profiles
+      summary: "新建分流规则（ini 地址或内容，或用 preset 导入内置模板）"
+      x-risk: normal
+      x-access: admin
+      x-operation: rule_profile.create
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "code": {"type": "string"}, "preset": {"type": "string", "description": "内置模板代号（见 /api/v1/rule-profiles/presets）；没填的 code、name、description、source_url 取预设的值"}, "name": {"type": "string"}, "description": {"type": "string"}, "source_url": {"type": "string", "description": "ini 模板地址，服务端每 6 小时重新拉取"}, "content": {"type": "string", "description": "直接粘贴的 ini 内容（与 source_url 二选一）"}, "user_selectable": {"type": "boolean", "description": "是否允许用户在用户侧自选，默认允许"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/rule-profiles/presets:
+    get:
+      operationId: get_rule_profiles_presets
+      summary: "可一键导入的 ACL4SSR 模板"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/rule-profiles/{id}:
+    get:
+      operationId: get_rule_profiles_id
+      summary: "分流规则详情：ini 内容、策略组、规则文件缓存状态"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    patch:
+      operationId: patch_rule_profiles_id
+      summary: "修改分流规则"
+      x-risk: normal
+      x-access: admin
+      x-operation: rule_profile.update
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "name": {"type": "string"}, "description": {"type": "string"}, "source_url": {"type": "string", "description": "ini 模板地址，服务端每 6 小时重新拉取"}, "content": {"type": "string", "description": "直接粘贴的 ini 内容（与 source_url 二选一）"}, "user_selectable": {"type": "boolean", "description": "是否允许用户在用户侧自选，默认允许"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    delete:
+      operationId: delete_rule_profiles_id
+      summary: "删除分流规则"
+      x-risk: normal
+      x-access: admin
+      x-operation: rule_profile.delete
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/rule-profiles/{id}:refresh:
+    post:
+      operationId: post_rule_profiles_id_refresh
+      summary: "立即重新拉取分流规则"
+      x-risk: normal
+      x-access: admin
+      x-operation: rule_profile.refresh
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/orders:
+    get:
+      operationId: get_orders
+      summary: "订单列表"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: status, in: query, required: false, schema: {type: string}}
+        - {name: q, in: query, required: false, schema: {type: string}}
+        - {name: user, in: query, required: false, schema: {type: string}}
+        - {name: cursor, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/orders/{id}:
+    get:
+      operationId: get_orders_id
+      summary: "订单详情：支付回调、返佣、审计"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/orders/{id}:refund:
+    post:
+      operationId: post_orders_id_refund
+      summary: "退款：扣回套餐时长、退回余额、撤销返佣"
+      x-risk: sensitive
+      x-access: admin
+      x-operation: order.refund
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "amount": {"type": "integer", "description": "退款金额（分），默认实付全额"}, "deduct_days": {"type": "integer", "description": "扣回的天数，默认订单顺延的天数"}, "expire_now": {"type": "boolean", "description": "为 true 时订阅立即到期"}, "keep_balance": {"type": "boolean", "description": "为 true 时不退回下单时抵扣的余额"}, "reason": {"type": "string"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/orders/{id}:mark-paid:
+    post:
+      operationId: post_orders_id_mark_paid
+      summary: "支付回调丢失时手动确认收款并开通"
+      x-risk: sensitive
+      x-access: admin
+      x-operation: order.mark_paid
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "gateway_trade_no": {"type": "string", "description": "支付平台流水号"}, "note": {"type": "string"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/orders/{id}:cancel:
+    post:
+      operationId: post_orders_id_cancel
+      summary: "取消待支付订单"
+      x-risk: normal
+      x-access: admin
+      x-operation: order.cancel
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/coupons:
+    get:
+      operationId: get_coupons
+      summary: "优惠券列表"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    post:
+      operationId: post_coupons
+      summary: "新建优惠券"
+      x-risk: sensitive
+      x-access: admin
+      x-operation: coupon.create
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "code": {"type": "string"}, "name": {"type": "string"}, "kind": {"type": "string", "description": "amount（减免金额）或 percent（减免百分比）", "enum": ["amount", "percent"]}, "value": {"type": "integer", "description": "amount 时为分，percent 时为 1–100"}, "plans": {"type": "array", "description": "限定套餐（ID 或代号），为空表示全部", "items": {"type": "string"}}, "periods": {"type": "array", "description": "限定周期，为空表示全部", "items": {"type": "string"}}, "max_uses": {"type": "integer", "description": "总次数，0 不限"}, "per_user": {"type": "integer", "description": "每人次数，0 不限"}, "starts_at": {"type": "string", "format": "date-time"}, "ends_at": {"type": "string", "format": "date-time"}, "enabled": {"type": "boolean"}}, "required": ["code", "name", "kind", "value"]}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/coupons/{id}:
+    get:
+      operationId: get_coupons_id
+      summary: "优惠券详情"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    patch:
+      operationId: patch_coupons_id
+      summary: "修改优惠券（只停用时为常规，其余为敏感）"
+      x-risk: normal
+      x-access: admin
+      x-operation: coupon.update
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "name": {"type": "string"}, "kind": {"type": "string"}, "value": {"type": "integer"}, "plans": {"type": "array", "items": {"type": "string"}}, "periods": {"type": "array", "items": {"type": "string"}}, "max_uses": {"type": "integer"}, "per_user": {"type": "integer"}, "starts_at": {"type": "string", "format": "date-time"}, "ends_at": {"type": "string", "format": "date-time"}, "enabled": {"type": "boolean"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/referrals:
+    get:
+      operationId: get_referrals
+      summary: "返佣明细与汇总，可按状态（frozen 等）和邀请人筛选"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: status, in: query, required: false, schema: {type: string}}
+        - {name: inviter, in: query, required: false, schema: {type: string}}
+        - {name: cursor, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/referrals/settings:
+    get:
+      operationId: get_referrals_settings
+      summary: "返佣规则"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    put:
+      operationId: put_referrals_settings
+      summary: "修改返佣规则"
+      x-risk: sensitive
+      x-access: admin
+      x-operation: referral.settings
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "enabled": {"type": "boolean"}, "rate_percent": {"type": "integer", "description": "返佣比例，按实付金额"}, "wait_days": {"type": "integer", "description": "多少天内没有退款才入账"}, "first_order_only": {"type": "boolean", "description": "只对首单返佣"}, "subnet_limit": {"type": "integer", "description": "24 小时内同网段被邀请人超过这个数时冻结返佣，0 不检查"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/referrals/{id}:release:
+    post:
+      operationId: post_referrals_id_release
+      summary: "解冻邀请人被冻结的返佣"
+      x-risk: sensitive
+      x-access: admin
+      x-operation: referral.release
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "commission": {"type": "integer", "description": "只解冻这一笔，默认全部"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/tickets:
+    get:
+      operationId: get_tickets
+      summary: "工单列表"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: status, in: query, required: false, schema: {type: string}}
+        - {name: needs_human, in: query, required: false, schema: {type: string}}
+        - {name: user, in: query, required: false, schema: {type: string}}
+        - {name: cursor, in: query, required: false, schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/tickets/{id}:
+    get:
+      operationId: get_tickets_id
+      summary: "工单详情：对话、草稿，以及用户状态、订单、节点状态"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/tickets/{id}:draft:
+    post:
+      operationId: post_tickets_id_draft
+      summary: "保存回复草稿（不会发给用户），或标为「等你处理」"
+      x-risk: normal
+      x-access: admin
+      x-operation: ticket.draft
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "body": {"type": "string", "description": "草稿内容"}, "basis": {"type": "array", "description": "草稿依据了哪些数据", "items": {"type": "string"}}, "needs_human": {"type": "boolean", "description": "回答不了时标为「等你处理」"}, "needs_human_reason": {"type": "string"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/tickets/{id}:reply:
+    post:
+      operationId: post_tickets_id_reply
+      summary: "发送回复"
+      x-risk: normal
+      x-access: operator
+      security: [{operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"body": {"type": "string"}, "from_draft": {"type": "boolean", "description": "基于草稿发送时为 true，审计里记下草稿由谁草拟"}, "close": {"type": "boolean", "description": "发送后关闭工单"}}, "required": ["body"]}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/tickets/{id}:close:
+    post:
+      operationId: post_tickets_id_close
+      summary: "关闭工单"
+      x-risk: normal
+      x-access: admin
+      x-operation: ticket.close
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/webhooks:
+    get:
+      operationId: get_webhooks
+      summary: "Webhook 列表"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    post:
+      operationId: post_webhooks
+      summary: "新建 Webhook：把事件推送到外部地址"
+      x-risk: sensitive
+      x-access: admin
+      x-operation: webhook.create
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "name": {"type": "string"}, "url": {"type": "string"}, "kinds": {"type": "array", "description": "事件类型，为空表示全部", "items": {"type": "string"}}}, "required": ["name", "url"]}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/webhooks/{id}:
+    delete:
+      operationId: delete_webhooks_id
+      summary: "删除 Webhook"
+      x-risk: normal
+      x-access: admin
+      x-operation: webhook.delete
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/webhooks/{id}/secret:
+    get:
+      operationId: get_webhooks_id_secret
+      summary: "Webhook 签名密钥"
+      x-risk: read
+      x-access: operator
+      security: [{operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/automations:
+    get:
+      operationId: get_automations
+      summary: "自动处置规则列表"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    post:
+      operationId: post_automations
+      summary: "新建自动处置规则"
+      x-risk: sensitive
+      x-access: admin
+      x-operation: automation.create
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "name": {"type": "string"}, "event": {"type": "string", "description": "事件类型，例如 node_offline、user_expiring"}, "action": {"type": "string", "description": "email_user、operation 或 replace_offline_node", "enum": ["email_user", "operation", "replace_offline_node"]}, "params": {"type": "object", "description": "动作参数"}, "enabled": {"type": "boolean"}}, "required": ["name", "event", "action"]}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/automations/{id}:
+    patch:
+      operationId: patch_automations_id
+      summary: "修改自动处置规则（只停用时为常规，其余为敏感）"
+      x-risk: normal
+      x-access: admin
+      x-operation: automation.update
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}, "name": {"type": "string"}, "params": {"type": "object"}, "enabled": {"type": "boolean"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    delete:
+      operationId: delete_automations_id
+      summary: "删除自动处置规则"
+      x-risk: normal
+      x-access: admin
+      x-operation: automation.delete
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dry_run": {"type": "boolean", "description": "为 true 时只预演，返回变更计划"}, "instruction": {"type": "string", "description": "用户的原始指令，显示在审批卡片上"}}}
+      responses:
+        '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/approvals/{id}:send-code:
+    post:
+      operationId: post_approvals_id_send_code
+      summary: "把一次性码私聊发到绑定的 Telegram"
+      x-risk: normal
+      x-access: operator
+      security: [{operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/traffic:
+    get:
+      operationId: get_me_traffic
+      summary: "最近 30 天每日用量"
+      x-risk: read
+      x-access: portal
+      security: [{portalSession: []}]
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/rule-profiles:
+    get:
+      operationId: get_me_rule_profiles
+      summary: "可以自选的分流规则与当前生效的规则"
+      x-risk: read
+      x-access: portal
+      security: [{portalSession: []}]
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/rule-profile:
+    put:
+      operationId: put_me_rule_profile
+      summary: "选择分流规则（空字符串为跟随套餐默认）"
+      x-risk: normal
+      x-access: portal
+      security: [{portalSession: []}]
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"rule_profile": {"type": "string", "description": "分流规则代号；空字符串表示跟随套餐默认"}}, "required": ["rule_profile"]}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/config:
+    get:
+      operationId: get_me_config
+      summary: "用户侧设置：是否开放注册、是否开通在线支付"
+      x-risk: read
+      x-access: public
+      security: []
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/register:
+    post:
+      operationId: post_me_register
+      summary: "注册（服务端开放注册时可用）"
+      x-risk: normal
+      x-access: public
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"email": {"type": "string"}, "password": {"type": "string"}, "invite_code": {"type": "string"}}, "required": ["email", "password"]}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/plans:
+    get:
+      operationId: get_me_plans
+      summary: "在售套餐、价格、支付方式与余额"
+      x-risk: read
+      x-access: portal
+      security: [{portalSession: []}]
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/orders:quote:
+    post:
+      operationId: post_me_orders_quote
+      summary: "试算价格（优惠码、余额抵扣）"
+      x-risk: read
+      x-access: portal
+      security: [{portalSession: []}]
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"plan": {"type": "string", "description": "ID 或代号"}, "period": {"type": "string"}, "coupon": {"type": "string"}, "use_balance": {"type": "boolean"}}, "required": ["plan", "period"]}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/orders:
+    get:
+      operationId: get_me_orders
+      summary: "我的订单"
+      x-risk: read
+      x-access: portal
+      security: [{portalSession: []}]
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    post:
+      operationId: post_me_orders
+      summary: "下单（续费、购买、换套餐、流量重置包）"
+      x-risk: normal
+      x-access: portal
+      security: [{portalSession: []}]
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"plan": {"type": "string", "description": "ID 或代号"}, "period": {"type": "string"}, "coupon": {"type": "string"}, "use_balance": {"type": "boolean"}, "method": {"type": "string", "description": "支付方式代号"}}, "required": ["plan", "period"]}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/orders/{id}:
+    get:
+      operationId: get_me_orders_id
+      summary: "订单详情"
+      x-risk: read
+      x-access: portal
+      security: [{portalSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/orders/{id}:pay:
+    post:
+      operationId: post_me_orders_id_pay
+      summary: "获取付款链接"
+      x-risk: normal
+      x-access: portal
+      security: [{portalSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"method": {"type": "string"}}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/orders/{id}:cancel:
+    post:
+      operationId: post_me_orders_id_cancel
+      summary: "取消待支付订单"
+      x-risk: normal
+      x-access: portal
+      security: [{portalSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/tickets:
+    get:
+      operationId: get_me_tickets
+      summary: "我的工单"
+      x-risk: read
+      x-access: portal
+      security: [{portalSession: []}]
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    post:
+      operationId: post_me_tickets
+      summary: "提交工单"
+      x-risk: normal
+      x-access: portal
+      security: [{portalSession: []}]
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"subject": {"type": "string"}, "body": {"type": "string"}}, "required": ["subject", "body"]}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/tickets/{id}:
+    get:
+      operationId: get_me_tickets_id
+      summary: "工单详情"
+      x-risk: read
+      x-access: portal
+      security: [{portalSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/tickets/{id}/messages:
+    post:
+      operationId: post_me_tickets_id_messages
+      summary: "回复工单"
+      x-risk: normal
+      x-access: portal
+      security: [{portalSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"body": {"type": "string"}}, "required": ["body"]}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/tickets/{id}:close:
+    post:
+      operationId: post_me_tickets_id_close
+      summary: "关闭工单"
+      x-risk: normal
+      x-access: portal
+      security: [{portalSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/me/referral:
+    get:
+      operationId: get_me_referral
+      summary: "邀请链接、返佣明细与余额"
+      x-risk: read
+      x-access: portal
+      security: [{portalSession: []}]
+      responses:
+        '200': {description: 成功}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  # ---- 落地访问统计（monitoring.destinations）----
+  /api/v1/nodes/{id}/destinations:
+    get:
+      operationId: get_nodes_id_destinations
+      summary: "节点访问最多的域名 / IP（按用户求和，可按用户筛选）"
+      description: 只在 monitoring.destinations.enabled 开启后有数据；域名记录可注册域名（例如 google.com），不含路径。超出每节点每周期 5000 条上限的目标合并为「其他」（kind other，merged 为被合并的目标数）。
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 节点 ID 或代号}
+        - {name: since, in: query, required: false, schema: {type: string, default: 24h}, description: 时间段，例如 24h、7d；不超过保留天数}
+        - {name: user, in: query, required: false, schema: {type: string}, description: 只看这个用户（ID 或邮箱）}
+        - {name: limit, in: query, required: false, schema: {type: integer, default: 50, maximum: 200}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功, content: {application/json: {schema: {$ref: '#/components/schemas/DestinationRanking'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/users/{id}/destinations:
+    get:
+      operationId: get_users_id_destinations
+      summary: "用户访问最多的域名 / IP（可按节点筛选）"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 用户 ID 或邮箱}
+        - {name: since, in: query, required: false, schema: {type: string, default: 24h}, description: 时间段，例如 24h、7d；不超过保留天数}
+        - {name: node, in: query, required: false, schema: {type: string}, description: 只看这个节点（ID 或代号）}
+        - {name: limit, in: query, required: false, schema: {type: integer, default: 50, maximum: 200}}
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200': {description: 成功, content: {application/json: {schema: {$ref: '#/components/schemas/DestinationRanking'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  # ---- 落地访问统计 结束 ----
+  /api/v1/payment/{method}/notify:
+    get:
+      operationId: get_payment_method_notify
+      summary: "支付平台异步回调"
+      description: 易支付的查询参数回调；Stripe 使用 POST JSON 和 Stripe-Signature。
+      x-risk: normal
+      x-access: public
+      security: []
+      parameters:
+        - {name: method, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: 已接收，正文 success 不一定代表订单已支付, content: {text/plain: {schema: {type: string, const: success}}}}
+        default: {description: 拒绝回调，正文 fail, content: {text/plain: {schema: {type: string, const: fail}}}}
+    post:
+      operationId: post_payment_method_notify
+      summary: "支付平台异步回调"
+      description: |
+        易支付使用表单；Stripe 使用未改写的原始 JSON 与 Stripe-Signature，正文上限 1 MiB。
+        Stripe 只处理 checkout.session.completed 和 checkout.session.async_payment_succeeded，
+        且仅在 payment_status=paid、mode=payment、currency=cny、订单方式及金额匹配时履约。
+        其他签名有效的事件或未支付状态确认接收但不履约；重复回调不会重复开通。
+      x-risk: normal
+      x-access: public
+      security: []
+      parameters:
+        - {name: method, in: path, required: true, schema: {type: string}}
+        - name: Stripe-Signature
+          in: header
+          description: Stripe 驱动必需；校验原始请求体签名和 5 分钟时间戳容差。
+          schema: {type: string}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Stripe snapshot event，data.object 为 Checkout Session。
+              additionalProperties: true
+              properties:
+                id: {type: string}
+                type: {type: string}
+                data: {type: object, additionalProperties: true}
+          application/x-www-form-urlencoded:
+            schema: {type: object, additionalProperties: {type: string}}
+      responses:
+        '200': {description: 已接收，正文 success 不一定代表订单已支付, content: {text/plain: {schema: {type: string, const: success}}}}
+        default: {description: 拒绝回调，正文 fail, content: {text/plain: {schema: {type: string, const: fail}}}}
