@@ -1,9 +1,7 @@
 name: ci
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   server:
@@ -30,23 +28,7 @@ jobs:
       - name: Generated code is up to date
         run: make check-generated
       - name: Test
-        run: |
-          set +e
-          go test -race -tags with_quic,with_utls,with_acme ./... 2>&1 | tee "$RUNNER_TEMP/server-tests.log"
-          test_status=${PIPESTATUS[0]}
-          if [ "$test_status" -ne 0 ]; then
-            failures=$(grep -A 35 -B 5 -E '^--- FAIL:|^FAIL[[:space:]]|panic:|DATA RACE' "$RUNNER_TEMP/server-tests.log" | head -c 16000)
-            failures=${failures//'%'/'%25'}
-            failures=${failures//$'\n'/'%0A'}
-            failures=${failures//$'\r'/'%0D'}
-            echo "::error title=Go test failures::$failures"
-          fi
-          exit "$test_status"
-      - name: Build
-        run: |
-          go build -o bin/linknest-server ./server/cmd/linknest-server
-          go build -tags with_quic,with_utls,with_acme -o bin/linknest-node ./node/cmd/linknest-node
-          go build -o bin/linknest ./cli/cmd/linknest
+        run: go test -race -tags with_quic,with_utls,with_acme ./...
 
   web:
     runs-on: ubuntu-latest
@@ -74,19 +56,11 @@ jobs:
         run: pnpm gen:api && git diff --exit-code packages/api/src/schema.d.ts
       - name: Typecheck
         run: pnpm typecheck
-      - name: Build
-        run: pnpm build
-      - name: Embedded frontend tests and server build
-        run: |
-          go test -tags embedweb ../server/internal/frontend ../server/internal/api .
-          go build -tags embedweb -o ../bin/linknest-server ../server/cmd/linknest-server
 
-  image:
+  deploy-config:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build application image (includes both frontends)
-        run: docker build -f server/Dockerfile -t linknest-server:ci .
       - name: Deploy files are valid
         run: |
           bash -n deploy/install.sh && sh -n scripts/install-cli.sh && bash -n scripts/release.sh

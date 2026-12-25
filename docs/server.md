@@ -56,7 +56,7 @@ make lint
 
 ## 已知限制
 
-- **tolato 侧接口**：面板主机执行告警需要 tolato 用 API key 提供 `GET /api/v1/nodes/{id}/commands`（支持 `since`，沿用 tolato 的分页格式 `items`）；`/api/v1/nodes` 目前也不返回地区，`provision` 按机器名查询时带不出区域。tolato 侧的改动见 [momaek/tolato#27](https://github.com/momaek/tolato/issues/27)，补上之前 Admin 总览显示「tolato 尚未提供执行记录接口」。
+- **机器管理器接口**：面板主机执行告警需要机器管理器提供 `GET /api/v1/nodes/{id}/commands`（支持 `since`，响应使用 `items` 列表）；`/api/v1/nodes` 目前也不返回地区，`provision` 按机器名查询时带不出区域。
 - **订阅格式尚未全部完成真机验收**：生成的 sing-box 配置通过了 sing-box 1.11.15 的 `check`，Clash 配置通过了 mihomo 1.19.10 的 `-t`，覆盖 VLESS Reality、VMess WS、SS2022、Hysteria2 四种协议。[真机核心验收](acceptance-2026-11-04.md) 已使用官方 sing-box 1.13.21 验证 Reality、SS2022、Hysteria2 的直连与中转，仍有间歇失败；其他协议及 Clash/Surge 真实客户端尚未完成验收。端口跳跃（端口范围）和 Hysteria v1 暂不下发。
 - **V2bX 安装命令未在真机验证**：安装脚本在无人值守时的行为需要实测。
 - **Xboard 子节点**：子节点没有自己的节点后端，导入后不会有心跳，只在套餐里没有在线节点时下发；导入报告会逐个列出。只支持 Xboard 2025 年之后的统一节点表。

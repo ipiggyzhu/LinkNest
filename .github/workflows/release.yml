@@ -1,13 +1,11 @@
 name: release
 
-# 推送 v 开头的 tag 时发布：
+# 仅在手动运行工作流时发布：
 #   - GitHub Release：CLI（Linux / macOS / Windows × amd64 / arm64）、linknest-node（Linux × amd64 / arm64）、
 #     一键部署文件（install.sh、install-cli.sh、docker-compose.yaml、Caddyfile、config.example.yaml）和 checksums.txt
 #   - 服务端镜像：ghcr.io/ipiggyzhu/linknest-server:<tag>（linux/amd64、linux/arm64），正式版同时打 latest
 # 带 - 的 tag（如 v0.2.0-rc.1）发成预发布，不更新 latest，install.sh 默认也不会装到它。
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
