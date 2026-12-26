@@ -8,8 +8,8 @@ void props
 </script>
 
 <template>
-  <div class="flex flex-col gap-1.5">
-    <label :for="id" class="font-medium">{{ label }}</label>
+  <div class="flex min-w-0 flex-col gap-2">
+    <label :for="id" class="text-xs leading-[1.4] font-medium tracking-[0.08em] text-muted">{{ label }}</label>
     <input
       :id="id"
       v-model="model"
@@ -21,11 +21,31 @@ void props
       :aria-invalid="error ? true : undefined"
       :aria-describedby="error || hint ? id + '-d' : undefined"
       :class="[
-        'min-h-11 rounded-control border bg-card px-3 text-field text-ink outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/20',
-        error ? 'border-bad' : 'border-control',
+        'nm-field-input min-h-11 w-full min-w-0 rounded-input border-0 bg-surface px-4 py-3 text-field text-ink shadow-inset transition-[box-shadow,color] duration-200 ease-out placeholder:text-ink/60 motion-reduce:transition-none',
+        error && 'nm-field-input--error',
       ]"
     />
-    <p v-if="error" :id="id + '-d'" class="text-[13px] text-bad">{{ error }}</p>
-    <p v-else-if="hint" :id="id + '-d'" class="text-[13px] text-muted">{{ hint }}</p>
+    <p v-if="error" :id="id + '-d'" class="text-xs leading-[1.4] font-medium text-coral">{{ error }}</p>
+    <p v-else-if="hint" :id="id + '-d'" class="text-xs leading-[1.4] text-muted">{{ hint }}</p>
   </div>
 </template>
+
+<style scoped>
+.nm-field-input--error {
+  box-shadow:
+    inset 8px 8px 16px color-mix(in srgb, var(--color-coral) 28%, var(--color-shadow-dark)),
+    inset -8px -8px 16px var(--color-shadow-light);
+}
+
+.nm-field-input:focus {
+  outline: none;
+  box-shadow:
+    inset 8px 8px 16px color-mix(in srgb, var(--color-blurple) 30%, transparent),
+    inset -8px -8px 16px var(--color-shadow-light);
+}
+
+.nm-field-input:focus-visible {
+  outline: 2px solid var(--color-blurple);
+  outline-offset: 3px;
+}
+</style>

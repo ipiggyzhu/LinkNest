@@ -3,7 +3,7 @@ import { computed, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { api, errorText } from '@linknest/api'
-import { Alert, Button, Card, Field } from '@linknest/ui'
+import { Alert, Button, Field } from '@linknest/ui'
 import { MailCheck } from 'lucide-vue-next'
 import AuthShell from '../components/AuthShell.vue'
 import { supportContact } from '../session'
@@ -41,21 +41,25 @@ const help = computed(() => (supportContact ? t('forgot.help', { contact: suppor
 
 <template>
   <AuthShell back :help="help">
-    <div class="flex flex-col gap-2">
-      <h1 class="text-[28px] leading-tight font-bold tracking-tight">{{ t('forgot.title') }}</h1>
-      <p class="text-muted">{{ t('forgot.lead') }}</p>
-    </div>
-    <form class="flex flex-col gap-4" novalidate @submit.prevent="send">
+    <header class="flex flex-col gap-2">
+      <h1 class="text-2xl font-semibold tracking-[-0.01em] text-ink">{{ t('forgot.title') }}</h1>
+      <p class="text-sm leading-relaxed text-muted">{{ t('forgot.lead') }}</p>
+    </header>
+    <form class="flex flex-col gap-6" novalidate @submit.prevent="send">
       <Field v-model="email" :label="t('common.email')" type="email" autocomplete="email" inputmode="email" required />
       <Alert v-if="error">{{ error }}</Alert>
-      <Button v-if="!sentTo" type="submit" variant="primary" size="lg" block :loading="busy" :disabled="!email">{{ t('forgot.submit') }}</Button>
+      <Button v-if="!sentTo" type="submit" variant="primary" size="lg" block class="min-h-12" :loading="busy" :disabled="!email">{{ t('forgot.submit') }}</Button>
     </form>
-    <Card v-if="sentTo" class="flex flex-col gap-2 p-5" role="status">
-      <span class="icon-tile mb-1 bg-ok-soft text-ok"><MailCheck class="size-5" aria-hidden="true" /></span>
-      <p class="font-semibold">{{ t('forgot.sentTitle') }}</p>
-      <p class="text-muted">{{ t('forgot.sent', { email: sentTo }) }}</p>
-      <p class="text-[13px] text-muted">{{ wait > 0 ? t('forgot.resend', { seconds: wait }) : t('forgot.resendNow') }}</p>
-      <Button v-if="wait === 0" size="sm" class="self-start" :loading="busy" @click="send">{{ t('forgot.again') }}</Button>
-    </Card>
+    <section v-if="sentTo" class="flex flex-col gap-6" role="status">
+      <div class="flex flex-col gap-4 rounded-card bg-surface p-6 shadow-inset">
+        <div class="flex items-center gap-4">
+          <MailCheck class="size-5 shrink-0 text-mint" aria-hidden="true" />
+          <p class="text-base font-semibold text-ink">{{ t('forgot.sentTitle') }}</p>
+        </div>
+        <p class="break-words text-sm leading-relaxed text-muted">{{ t('forgot.sent', { email: sentTo }) }}</p>
+        <p class="tabular text-sm text-muted">{{ wait > 0 ? t('forgot.resend', { seconds: wait }) : t('forgot.resendNow') }}</p>
+      </div>
+      <Button v-if="wait === 0" size="sm" class="min-h-11 w-full sm:w-auto sm:self-start" :loading="busy" @click="send">{{ t('forgot.again') }}</Button>
+    </section>
   </AuthShell>
 </template>

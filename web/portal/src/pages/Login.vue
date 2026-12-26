@@ -36,21 +36,37 @@ async function submit() {
 
 <template>
   <AuthShell>
-    <div class="flex flex-col gap-2">
-      <h1 class="text-[28px] leading-tight font-bold tracking-tight">{{ t('login.title') }}</h1>
-      <p class="text-muted">{{ t('login.lead') }}</p>
-    </div>
-    <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
-      <Field v-model="email" :label="t('common.email')" type="email" autocomplete="username" inputmode="email" required />
-      <div class="flex flex-col gap-1.5">
-        <Field v-model="password" :label="t('common.password')" type="password" autocomplete="current-password" required />
-        <RouterLink :to="{ name: 'forgot', query: email ? { email } : {} }" class="-mt-0.5 inline-flex min-h-9 items-center self-end text-[14px] font-medium">{{ t('login.forgot') }}</RouterLink>
+    <header class="flex flex-col gap-2">
+      <h1 class="text-2xl font-semibold tracking-[-0.01em] text-ink">{{ t('login.title') }}</h1>
+      <p class="text-sm leading-relaxed text-muted">{{ t('login.lead') }}</p>
+    </header>
+    <form class="flex flex-col gap-6" novalidate @submit.prevent="submit">
+      <div class="flex flex-col gap-4">
+        <Field v-model="email" :label="t('common.email')" type="email" autocomplete="username" inputmode="email" required />
+        <div class="flex flex-col gap-2">
+          <Field v-model="password" :label="t('common.password')" type="password" autocomplete="current-password" required />
+          <RouterLink
+            :to="{ name: 'forgot', query: email ? { email } : {} }"
+            class="inline-flex min-h-11 items-center self-end rounded-button px-2 text-sm font-medium text-blurple no-underline transition-colors duration-200 ease-out hover:text-accent-strong focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-blurple motion-reduce:transition-none"
+          >
+            {{ t('login.forgot') }}
+          </RouterLink>
+        </div>
       </div>
       <Alert v-if="error">{{ error }}</Alert>
-      <Button type="submit" variant="primary" size="lg" block :loading="busy" :disabled="!email || !password">{{ t('login.submit') }}</Button>
+      <Button type="submit" variant="primary" size="lg" block class="min-h-12" :loading="busy" :disabled="!email || !password">{{ t('login.submit') }}</Button>
     </form>
-    <p v-if="config.data.value?.registration" class="border-t border-line pt-6 text-center text-muted">
-      {{ t('register.noAccount') }}<RouterLink :to="{ name: 'register' }" class="ml-1 font-medium">{{ t('register.toRegisterShort') }}</RouterLink>
-    </p>
+    <div
+      v-if="config.data.value?.registration"
+      class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-input bg-surface px-4 py-2 text-center text-sm text-muted shadow-inset"
+    >
+      <span>{{ t('register.noAccount') }}</span>
+      <RouterLink
+        :to="{ name: 'register' }"
+        class="inline-flex min-h-11 items-center rounded-button px-2 font-medium text-blurple no-underline transition-colors duration-200 ease-out hover:text-accent-strong focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-blurple motion-reduce:transition-none"
+      >
+        {{ t('register.toRegisterShort') }}
+      </RouterLink>
+    </div>
   </AuthShell>
 </template>

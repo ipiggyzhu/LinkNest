@@ -39,16 +39,22 @@ async function submit() {
 
 <template>
   <AppShell :service-name="serviceName">
-    <PageHeader :title="t('changePassword.title')" :lead="t('changePassword.lead')" />
-    <Card as="section" class="flex flex-col gap-4 p-5 md:p-6">
-      <Alert v-if="done" tone="ok">{{ t('changePassword.done') }}</Alert>
-      <form class="flex flex-col gap-4" novalidate @submit.prevent="submit">
-        <Field v-model="current" :label="t('changePassword.current')" type="password" autocomplete="current-password" />
-        <Field v-model="next" :label="t('newPassword.password')" type="password" autocomplete="new-password" :hint="t('newPassword.hint')" :error="shortError" />
-        <Field v-model="confirm" :label="t('newPassword.confirm')" type="password" autocomplete="new-password" :error="mismatch" />
-        <Alert v-if="error">{{ error }}</Alert>
-        <Button type="submit" variant="primary" class="min-h-11 self-start max-sm:w-full" :loading="busy" :disabled="!current || !next">{{ t('changePassword.submit') }}</Button>
-      </form>
-    </Card>
+    <div class="mx-auto flex w-full max-w-xl flex-col gap-8">
+      <PageHeader :title="t('changePassword.title')" :lead="t('changePassword.lead')" />
+      <Card as="section" class="flex flex-col gap-6 rounded-card bg-surface p-6 shadow-extruded sm:p-8">
+        <Alert v-if="done" tone="ok">{{ t('changePassword.done') }}</Alert>
+        <form class="flex flex-col gap-6" novalidate @submit.prevent="submit">
+          <div class="flex flex-col gap-4">
+            <Field v-model="current" :label="t('changePassword.current')" type="password" autocomplete="current-password" />
+            <Field v-model="next" :label="t('newPassword.password')" type="password" autocomplete="new-password" :hint="t('newPassword.hint')" :error="shortError" />
+            <Field v-model="confirm" :label="t('newPassword.confirm')" type="password" autocomplete="new-password" :error="mismatch" />
+          </div>
+          <Alert v-if="error">{{ error }}</Alert>
+          <div class="pt-2">
+            <Button type="submit" variant="primary" size="lg" class="min-h-12 w-full sm:w-auto" :loading="busy" :disabled="!current || !next">{{ t('changePassword.submit') }}</Button>
+          </div>
+        </form>
+      </Card>
+    </div>
   </AppShell>
 </template>

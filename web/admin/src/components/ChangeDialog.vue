@@ -75,43 +75,90 @@ async function doApply() {
 
 <template>
   <Dialog v-model:open="open" :title="title" :description="stage === 'form' ? description : undefined">
-    <form v-if="stage === 'form'" class="flex flex-col gap-4" @submit.prevent="doPreview">
-      <slot />
+    <form v-if="stage === 'form'" class="flex flex-col gap-6" @submit.prevent="doPreview">
+      <div class="flex flex-col gap-4">
+        <slot />
+      </div>
       <Alert v-if="error">{{ error }}</Alert>
-      <div class="flex justify-end gap-2">
-        <Button @click="open = false">取消</Button>
-        <Button type="submit" variant="primary" :loading="busy">预演</Button>
+      <div class="flex flex-col-reverse gap-4 pt-2 sm:flex-row sm:justify-end">
+        <Button type="button" class="min-h-[44px]" @click="open = false">取消</Button>
+        <Button type="submit" variant="primary" class="min-h-[44px]" :loading="busy">预演</Button>
       </div>
     </form>
-    <div v-else-if="plan" class="flex flex-col gap-4">
-      <div class="flex flex-col gap-1.5">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="font-semibold">{{ plan.summary }}</span>
+
+    <div v-else-if="plan" class="flex flex-col gap-6">
+      <div class="flex flex-col gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <span class="text-base font-semibold text-ink">{{ plan.summary }}</span>
           <Badge :tone="risks[plan.risk]?.tone">{{ risks[plan.risk]?.label }}</Badge>
         </div>
-        <p class="text-[13px] text-muted">影响 {{ fmt.num(plan.impact.users) }} 名用户、{{ fmt.num(plan.impact.nodes) }} 个节点<template v-if="plan.risk_reason">。{{ plan.risk_reason }}</template></p>
+        <div class="neu-well rounded-[16px] bg-surface p-4">
+          <p class="tabular text-sm leading-relaxed text-muted">
+            影响
+            <span class="font-semibold whitespace-nowrap text-ink">{{ fmt.num(plan.impact.users) }}</span>
+            名用户、
+            <span class="font-semibold whitespace-nowrap text-ink">{{ fmt.num(plan.impact.nodes) }}</span>
+            个节点<template v-if="plan.risk_reason">。{{ plan.risk_reason }}</template>
+          </p>
+        </div>
       </div>
-      <ol class="flex list-decimal flex-col gap-1 pl-5">
-        <li v-for="(s, i) in plan.plan" :key="i">{{ s }}</li>
-      </ol>
-      <dl v-if="plan.diff?.length" class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-lg bg-bg px-3 py-2 text-[13px]">
-        <template v-for="d in plan.diff" :key="d.field">
-          <dt class="text-muted">{{ fieldName(d.field) }}</dt>
-          <dd class="break-all">{{ show(d.before) }} → {{ show(d.after) }}</dd>
-        </template>
-      </dl>
+
+      <div class="flex flex-col gap-2">
+        <span class="text-xs font-medium tracking-[0.08em] text-muted">执行计划</span>
+        <ol class="neu-well flex flex-col gap-2 rounded-[16px] bg-surface p-4 text-sm leading-relaxed text-ink">
+          <li v-for="(s, i) in plan.plan" :key="i" class="flex items-start gap-2">
+            <span class="tabular shrink-0 font-medium text-blurple">{{ i + 1 }}.</span>
+            <span class="min-w-0 flex-1 break-words">{{ s }}</span>
+          </li>
+        </ol>
+      </div>
+
+      <div v-if="plan.diff?.length" class="flex flex-col gap-2">
+        <span class="text-xs font-medium tracking-[0.08em] text-muted">字段变更</span>
+        <dl class="neu-well flex flex-col gap-4 rounded-[16px] bg-surface p-4 text-xs">
+          <div
+            v-for="d in plan.diff"
+            :key="d.field"
+            class="flex flex-col gap-2 sm:grid sm:grid-cols-[minmax(88px,auto)_1fr] sm:items-baseline sm:gap-x-6"
+          >
+            <dt class="font-medium text-muted">{{ fieldName(d.field) }}</dt>
+            <dd class="min-w-0 font-mono leading-relaxed break-all text-ink">
+              <span class="text-muted">{{ show(d.before) }}</span>
+              <span class="mx-2 text-blurple" aria-hidden="true">→</span>
+              <span class="font-medium text-ink">{{ show(d.after) }}</span>
+            </dd>
+          </div>
+        </dl>
+      </div>
+
       <Alert v-if="plan.risk === 'sensitive'" tone="warn">这是敏感操作：执行后生成审批，需要用 passkey 批准后才生效。</Alert>
       <Alert v-if="error">{{ error }}</Alert>
-      <div class="flex justify-end gap-2">
-        <Button v-if="!confirmOnly" @click="stage = 'form'">返回修改</Button>
-        <Button v-else @click="open = false">取消</Button>
-        <Button variant="primary" :loading="busy" @click="doApply">{{ plan.risk === 'sensitive' ? '发起审批' : '执行' }}</Button>
+
+      <div class="flex flex-col-reverse gap-4 pt-2 sm:flex-row sm:justify-end">
+        <Button v-if="!confirmOnly" type="button" class="min-h-[44px]" @click="stage = 'form'">返回修改</Button>
+        <Button v-else type="button" class="min-h-[44px]" @click="open = false">取消</Button>
+        <Button type="button" variant="primary" class="min-h-[44px]" :loading="busy" @click="doApply">
+          {{ plan.risk === 'sensitive' ? '发起审批' : '执行' }}
+        </Button>
       </div>
     </div>
-    <div v-else class="flex flex-col gap-3">
+
+    <div v-else class="flex flex-col gap-6">
       <Alert v-if="error">{{ error }}</Alert>
-      <p v-else class="text-muted">正在预演…</p>
-      <div class="flex justify-end"><Button @click="open = false">关闭</Button></div>
+      <div v-else class="neu-well flex items-center justify-center gap-4 rounded-[16px] bg-surface p-6 text-sm text-muted">
+        <span class="size-2.5 shrink-0 rounded-full bg-blurple motion-safe:animate-pulse" aria-hidden="true" />
+        <span>正在预演…</span>
+      </div>
+      <div class="flex justify-end">
+        <Button type="button" class="min-h-[44px]" @click="open = false">关闭</Button>
+      </div>
     </div>
   </Dialog>
 </template>
+
+<style scoped>
+.neu-well {
+  border: none;
+  box-shadow: var(--shadow-inset);
+}
+</style>

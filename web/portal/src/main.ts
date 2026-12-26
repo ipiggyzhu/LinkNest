@@ -1,6 +1,6 @@
 import { createApp } from 'vue'
 import { VueQueryPlugin, QueryClient } from '@tanstack/vue-query'
-import { isApiError, shouldRetryQuery } from '@linknest/api'
+import { isApiError } from '@linknest/api'
 import { initTheme } from '@linknest/ui'
 import App from './App.vue'
 import { router } from './router'
@@ -16,7 +16,7 @@ const queryClient = new QueryClient({
       staleTime: 15_000,
       refetchOnWindowFocus: true,
       // 401 说明会话没了，重试也没用
-      retry: (count, e) => shouldRetryQuery(count, e, isApiError),
+      retry: (count, e) => !isApiError(e) || (e.status >= 500 && count < 2),
     },
   },
 })

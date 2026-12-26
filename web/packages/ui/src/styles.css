@@ -1,46 +1,115 @@
-/* 设计 token 与基础样式。应用的入口样式先 @import "tailwindcss" 再导入这个文件。
-   默认值是 Admin 的浅色主题（ui-ux-pro-max「Minimalism & Swiss Style」高密度仪表盘：slate 中性色 + 状态绿，
-   Fira Sans / Fira Code）；Admin 的深色和用户侧主题都在各自应用的入口样式里覆盖这些 token。 */
+/* StyleKit 新拟物派设计 token 与基础样式（仅浅色）。
+   应用的入口样式先 @import "tailwindcss" 再导入这个文件。 */
 @import "@fontsource/fira-sans/latin-400.css";
 @import "@fontsource/fira-sans/latin-500.css";
 @import "@fontsource/fira-sans/latin-600.css";
 @import "@fontsource/fira-code/latin-400.css";
 @import "@fontsource/fira-code/latin-500.css";
 
-/* 设计约定见 docs/ui/README.md。中文字体用系统自带的，不从外网加载。文字与底色组合按 WCAG AA 4.5:1 挑选。 */
-@theme {
-  --color-bg: #f6f8fa;
-  --color-card: #ffffff;
-  --color-ink: #0f172a;
-  --color-muted: #475569;
-  --color-line: #e2e8f0;
-  --color-line-soft: #eef2f6;
-  --color-control: #cbd5e1;
-  --color-accent: #15803d;
-  --color-accent-strong: #166534;
-  --color-accent-soft: #dcfce7;
-  --color-ok: #15803d;
-  --color-ok-soft: #dcfce7;
-  --color-warn: #b45309;
-  --color-warn-soft: #fef3c7;
-  --color-bad: #b91c1c;
-  --color-bad-soft: #fee2e2;
-  --color-idle: #475569;
-  --color-idle-soft: #f1f5f9;
-  /* 浮在卡片上的元素（分段选中项、提示框）；深色下比卡片亮一档 */
-  --color-raised: #ffffff;
-  /* 强调色底上的文字；深色主题下强调色变浅，文字要跟着变深 */
-  --color-on-accent: #ffffff;
-  /* 弹窗遮罩，不随正文颜色变化 */
-  --color-scrim: rgb(15 23 42 / 0.4);
+:root {
+  /* 间距 8px 基数阶梯（不覆盖 Tailwind --spacing 乘数与 --container-*） */
+  --space-unit: 8px;
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+  --space-5: 40px;
+  --space-6: 48px;
+  --space-8: 64px;
+}
 
-  /* 圆角、卡片阴影、输入框字号。应用可以在自己的入口样式里覆盖（用户侧更圆、带浅阴影、输入框 16px 防 iOS 缩放） */
-  --radius-card: 10px;
-  --radius-control: 8px;
-  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05);
-  /* 弹窗、抽屉、提示框 */
-  --shadow-pop: 0 16px 48px rgb(15 23 42 / 0.18);
+@theme {
+  /* StyleKit 新拟物色板：全站同色基底 #e0e5ec，唯一饱和色 blurple，coral 只危险，mint 只成功 */
+  --color-surface: #e0e5ec;
+  --color-shadow-dark: #b8bcc2;
+  --color-shadow-light: #ffffff;
+  --color-blurple: #6d5dfc;
+  --color-coral: #ff6b6b;
+  --color-mint: #4ecdc4;
+  --color-ink: #3d4451;
+
+  /* 既有语义色变量映射到新拟物色板（元素不换底色、无实色边框） */
+  --color-bg: var(--color-surface);
+  --color-card: var(--color-surface);
+  --color-muted: color-mix(in srgb, var(--color-ink) 80%, var(--color-surface));
+  --color-line: transparent;
+  --color-line-soft: transparent;
+  --color-control: transparent;
+  --color-accent: var(--color-blurple);
+  --color-accent-strong: color-mix(in srgb, var(--color-blurple) 85%, var(--color-ink));
+  --color-accent-soft: var(--color-surface);
+  --color-ok: var(--color-mint);
+  --color-ok-soft: var(--color-surface);
+  /* 调色板不引入第四饱和色，coral 仅用于危险，警告回退主文字色 */
+  --color-warn: var(--color-ink);
+  --color-warn-soft: var(--color-surface);
+  --color-bad: var(--color-coral);
+  --color-bad-soft: var(--color-surface);
+  --color-idle: var(--color-muted);
+  --color-idle-soft: var(--color-surface);
+  /* 浮层/分段选中等元素保持同色基底，由阴影表达层次 */
+  --color-raised: var(--color-surface);
+  /* 强调色按钮上的文字 */
+  --color-on-accent: var(--color-shadow-light);
+  /* 弹窗遮罩，基于文字色透明度而非纯黑 */
+  --color-scrim: rgb(61 68 81 / 0.28);
+
+  /* 四种新拟物阴影（仅使用 #b8bcc2 与 #ffffff，无纯黑阴影） */
+  --shadow-extruded: 8px 8px 16px #b8bcc2, -8px -8px 16px #ffffff;
+  --shadow-inset: inset 8px 8px 16px #b8bcc2, inset -8px -8px 16px #ffffff;
+  --shadow-hover: 4px 4px 8px #b8bcc2, -4px -4px 8px #ffffff;
+  --shadow-pressed: inset 4px 4px 8px #b8bcc2, inset -4px -4px 8px #ffffff;
+
+  /* 既有阴影变量与默认阴影阶梯映射到新拟物阴影 */
+  --shadow-card: 8px 8px 16px #b8bcc2, -8px -8px 16px #ffffff;
+  --shadow-pop: 8px 8px 16px #b8bcc2, -8px -8px 16px #ffffff;
+  --shadow-2xs: 4px 4px 8px #b8bcc2, -4px -4px 8px #ffffff;
+  --shadow-xs: 4px 4px 8px #b8bcc2, -4px -4px 8px #ffffff;
+  --shadow-sm: 4px 4px 8px #b8bcc2, -4px -4px 8px #ffffff;
+  --shadow-md: 8px 8px 16px #b8bcc2, -8px -8px 16px #ffffff;
+  --shadow-lg: 8px 8px 16px #b8bcc2, -8px -8px 16px #ffffff;
+  --shadow-xl: 8px 8px 16px #b8bcc2, -8px -8px 16px #ffffff;
+  --shadow-2xl: 8px 8px 16px #b8bcc2, -8px -8px 16px #ffffff;
+  --inset-shadow-2xs: inset 4px 4px 8px #b8bcc2, inset -4px -4px 8px #ffffff;
+  --inset-shadow-xs: inset 4px 4px 8px #b8bcc2, inset -4px -4px 8px #ffffff;
+  --inset-shadow-sm: inset 8px 8px 16px #b8bcc2, inset -8px -8px 16px #ffffff;
+
+  /* 圆角：卡片 24px / 按钮 16px / 输入 16px / pill 999px */
+  --radius-card: 24px;
+  --radius-button: 16px;
+  --radius-input: 16px;
+  --radius-control: 16px;
+  --radius-pill: 999px;
+
+  /* 字号阶梯：12 / 14 / 16 / 20 / 28 / 36px */
+  --text-xs: 12px;
+  --text-xs--line-height: 1.5;
+  --text-sm: 14px;
+  --text-sm--line-height: 1.55;
+  --text-base: 16px;
+  --text-base--line-height: 1.55;
+  --text-lg: 20px;
+  --text-lg--line-height: 1.4;
+  --text-xl: 20px;
+  --text-xl--line-height: 1.4;
+  --text-2xl: 28px;
+  --text-2xl--line-height: 1.25;
+  --text-3xl: 28px;
+  --text-3xl--line-height: 1.25;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 1.15;
   --text-field: 14px;
+
+  /* 字重：仅 400 / 500 / 600 */
+  --font-weight-thin: 400;
+  --font-weight-extralight: 400;
+  --font-weight-light: 400;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 600;
+  --font-weight-extrabold: 600;
+  --font-weight-black: 600;
 
   --font-sans: "Fira Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   --font-mono: "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -48,12 +117,20 @@
 
 @layer base {
   html {
+    color-scheme: light;
     background: var(--color-bg);
     color: var(--color-ink);
     font-family: var(--font-sans);
-    font-size: 14px;
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-normal);
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
+  }
+  body {
+    background: var(--color-bg);
+  }
+  b, strong {
+    font-weight: var(--font-weight-semibold);
   }
   a {
     color: var(--color-accent);
@@ -68,7 +145,7 @@
     outline-offset: 2px;
   }
   ::selection {
-    background: var(--color-accent-soft);
+    background: rgb(109 93 252 / 0.22);
     color: var(--color-ink);
   }
   .tabular {

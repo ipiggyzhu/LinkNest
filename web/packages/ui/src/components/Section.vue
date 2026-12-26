@@ -6,14 +6,16 @@ const id = useId()
 </script>
 
 <template>
-  <section :aria-labelledby="id" class="flex min-w-0 flex-col gap-3">
-    <div class="flex flex-wrap items-baseline justify-between gap-2">
-      <div class="flex items-baseline gap-2.5">
-        <h2 :id="id" class="text-[15px] font-semibold">{{ title }}</h2>
-        <span v-if="meta" class="text-[13px] text-muted tabular">{{ meta }}</span>
+  <section :aria-labelledby="id" class="flex min-w-0 flex-col gap-8">
+    <header class="flex flex-wrap items-center justify-between gap-4">
+      <div class="flex min-w-0 flex-col gap-2">
+        <h2 :id="id" class="text-lg font-semibold leading-snug text-ink">{{ title }}</h2>
+        <p v-if="meta" class="text-xs font-medium uppercase tracking-[0.08em] text-muted tabular">{{ meta }}</p>
       </div>
-      <slot name="action" />
-    </div>
+      <div v-if="$slots.action" class="flex shrink-0 flex-wrap items-center gap-4 empty:hidden">
+        <slot name="action" />
+      </div>
+    </header>
     <slot />
   </section>
 </template>

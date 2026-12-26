@@ -274,6 +274,7 @@ func (e *Engine) Apply(ctx context.Context, actor Actor, changeID string) (*Plan
 	}
 	var out *Plan
 	var createdApproval string
+	var rejection error
 	err := e.st.Tx(ctx, func(q *db.Queries, _ pgx.Tx) error {
 		row, err := q.LockChangePlan(ctx, changeID)
 		if store.IsNotFound(err) {
@@ -290,8 +291,8 @@ func (e *Engine) Apply(ctx context.Context, actor Actor, changeID string) (*Plan
 			if err := q.SetChangePlanStatus(ctx, db.SetChangePlanStatusParams{ID: changeID, Status: "expired"}); err != nil {
 				return err
 			}
-			out = fromRow(row)
-			out.Status = "expired"
+			rejection = apierr.Conflict("change_not_planned", "变更计划 %s 已过期，不能执行", changeID).
+				WithHint("用 GET /api/v1/changes/%s 查看状态；需要的话重新预演", changeID)
 			return nil
 		}
 		if Risk(row.Risk) == Sensitive {
@@ -325,6 +326,9 @@ func (e *Engine) Apply(ctx context.Context, actor Actor, changeID string) (*Plan
 	}
 	if err != nil {
 		return nil, err
+	}
+	if rejection != nil {
+		return nil, rejection
 	}
 	if createdApproval != "" && e.notifier != nil {
 		e.notifier.ApprovalCreated(context.WithoutCancel(ctx), createdApproval)

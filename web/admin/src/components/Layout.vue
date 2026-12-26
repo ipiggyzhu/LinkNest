@@ -1,21 +1,19 @@
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from 'vue'
+import { computed, nextTick, onMounted, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import {
-  BarChart3, Gift, HardDrive, KeyRound, LayoutDashboard, LogOut, Menu, MessagesSquare, Monitor, Moon, Package,
-  Plug, Receipt, Route, ScrollText, Server, ShieldCheck, Sun, TicketPercent, Users, Waypoints, X,
+  BarChart3, Cable, Gift, HardDrive, KeyRound, LayoutDashboard, LogOut, MessagesSquare, Package,
+  Plug, Receipt, Route, ScrollText, Server, ShieldCheck, TicketPercent, Users, Waypoints,
 } from 'lucide-vue-next'
 import { api, type ApprovalItem, type List, type Status } from '@linknest/api'
-import { cycleTheme, themePref } from '@linknest/ui'
 import { useSession } from '../lib/session'
 import Logo from './Logo.vue'
 
 const session = useSession()
 const router = useRouter()
 const route = useRoute()
-const menuOpen = ref(false)
-watch(() => route.fullPath, () => (menuOpen.value = false))
+const mobileNavRef = ref<HTMLElement | null>(null)
 
 // 导航上的待审批数，半分钟刷新一次
 const pending = useQuery({
@@ -43,6 +41,7 @@ const groups = computed<{ label: string; items: Item[] }[]>(() => [
     items: [
       { name: 'nodes', label: '节点', icon: Server, match: ['nodes', 'node'] },
       { name: 'machines', label: '机器', icon: HardDrive, match: ['machines'] },
+      { name: 'topology', label: '链式代理', icon: Cable, match: ['topology'] },
       { name: 'routes', label: '线路', icon: Waypoints, match: ['routes'] },
       { name: 'rules', label: '分流规则', icon: Route, match: ['rules'] },
     ],
@@ -66,15 +65,32 @@ const groups = computed<{ label: string; items: Item[] }[]>(() => [
     ],
   },
 ])
-const badgeTotal = computed(() => pendingCount.value + ticketCount.value)
+
+const flatItems = computed(() => groups.value.flatMap((g) => g.items))
 const isActive = (i: Item) => i.match.includes(String(route.name))
 
-const themeMeta = computed(() => ({
-  system: { icon: Monitor, label: '跟随系统' },
-  light: { icon: Sun, label: '浅色' },
-  dark: { icon: Moon, label: '深色' },
-})[themePref.value])
+const activeSection = computed(() => {
+  if (route.name === 'account') return { group: '账户', label: '账户与凭证' }
+  for (const g of groups.value) {
+    const found = g.items.find((i) => isActive(i))
+    if (found) return { group: g.label, label: found.label }
+  }
+  return { group: '管理端', label: '控制台' }
+})
+
 const initial = computed(() => [...(session.me?.operator.name ?? '?')][0]?.toUpperCase())
+
+function centerActiveMobileNav() {
+  const nav = mobileNavRef.value
+  if (!nav || nav.offsetParent === null) return
+  const active = nav.querySelector<HTMLElement>('[aria-current="page"]')
+  if (!active) return
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  active.scrollIntoView({ inline: 'center', block: 'nearest', behavior: reduced ? 'auto' : 'smooth' })
+}
+
+onMounted(() => centerActiveMobileNav())
+watch(() => route.fullPath, () => nextTick(centerActiveMobileNav))
 
 async function logout() {
   await session.logout()
@@ -88,97 +104,236 @@ function focusMain() {
 </script>
 
 <template>
-  <div class="flex min-h-dvh flex-col lg:flex-row">
-    <a href="#main" @click.prevent="focusMain" class="sr-only z-50 rounded-md bg-card px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">跳到主要内容</a>
-
-    <!-- 窄屏顶栏 -->
-    <header class="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-line bg-card/90 px-4 py-2.5 backdrop-blur lg:hidden">
-      <RouterLink :to="{ name: 'overview' }" class="flex items-center gap-2 text-ink no-underline"><Logo /></RouterLink>
-      <button
-        type="button"
-        class="relative inline-flex size-10 items-center justify-center rounded-lg border border-line text-ink transition-colors hover:bg-line-soft"
-        :aria-expanded="menuOpen"
-        aria-controls="side-nav"
-        :aria-label="menuOpen ? '关闭菜单' : '打开菜单'"
-        @click="menuOpen = !menuOpen"
-      >
-        <component :is="menuOpen ? X : Menu" class="size-5" aria-hidden="true" />
-        <span v-if="badgeTotal && !menuOpen" class="absolute -top-1 -right-1 min-w-4.5 rounded-full bg-warn px-1 text-[11px] leading-4.5 font-semibold text-card tabular">{{ badgeTotal }}</span>
-      </button>
-    </header>
-    <div v-if="menuOpen" class="fixed inset-0 z-30 bg-scrim lg:hidden" aria-hidden="true" @click="menuOpen = false" />
-
-    <nav
-      id="side-nav"
-      aria-label="主导航"
-      :class="[
-        'fixed inset-y-0 left-0 z-40 flex w-[240px] flex-col border-r border-line bg-card transition-transform duration-200 lg:sticky lg:top-0 lg:z-auto lg:h-dvh lg:w-[232px] lg:shrink-0 lg:translate-x-0',
-        menuOpen ? 'visible translate-x-0 shadow-pop' : 'invisible -translate-x-full lg:visible',
-      ]"
+  <div class="min-h-dvh w-full overflow-x-clip bg-surface text-ink">
+    <a
+      href="#main"
+      class="sr-only z-50 rounded-button bg-surface px-4 py-2 text-sm font-medium text-ink shadow-extruded focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-blurple"
+      @click.prevent="focusMain"
     >
-      <div class="flex h-14 items-center px-5">
-        <RouterLink :to="{ name: 'overview' }" class="flex items-center gap-2 text-ink no-underline"><Logo /></RouterLink>
-        <span class="ml-2 rounded border border-line px-1.5 py-px font-mono text-[10.5px] tracking-wide text-muted uppercase">admin</span>
-      </div>
+      跳到主要内容
+    </a>
 
-      <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-3 py-3">
-        <div v-for="g in groups" :key="g.label" class="flex flex-col gap-0.5">
-          <p class="px-2.5 pb-1 text-[11px] font-medium tracking-wider text-muted uppercase">{{ g.label }}</p>
-          <RouterLink
-            v-for="item in g.items"
-            :key="item.name"
-            :to="{ name: item.name }"
-            :aria-current="isActive(item) ? 'page' : undefined"
-            :class="[
-              'group relative flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 no-underline transition-colors duration-150',
-              isActive(item) ? 'bg-accent-soft font-medium text-ink' : 'text-muted hover:bg-line-soft hover:text-ink',
-            ]"
-          >
-            <span v-if="isActive(item)" class="absolute top-2 bottom-2 -left-3 w-[3px] rounded-r bg-accent" aria-hidden="true" />
-            <component :is="item.icon" :class="['size-4 shrink-0', isActive(item) ? 'text-accent' : 'text-muted group-hover:text-ink']" aria-hidden="true" />
-            <span class="flex-1">{{ item.label }}</span>
-            <span v-if="item.count" class="min-w-5 rounded-full bg-warn-soft px-1.5 text-center text-xs leading-5 font-semibold text-warn tabular">
-              {{ item.count }}<span class="sr-only"> 待处理</span>
-            </span>
-          </RouterLink>
-        </div>
-      </div>
-
-      <div class="flex flex-col gap-1 border-t border-line p-3">
-        <button
-          type="button"
-          class="flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 text-muted transition-colors hover:bg-line-soft hover:text-ink"
-          :aria-label="`主题：${themeMeta.label}，点击切换`"
-          @click="cycleTheme()"
+    <!-- 窄屏顶栏：同色凸起面板，无边框 -->
+    <header class="px-4 pt-4 pb-2 sm:px-6 lg:hidden">
+      <div class="flex items-center justify-between gap-4 rounded-card bg-surface px-4 py-4 shadow-extruded sm:px-6">
+        <RouterLink
+          :to="{ name: 'overview' }"
+          class="group inline-flex min-h-11 shrink-0 items-center gap-4 rounded-button text-ink no-underline focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-blurple"
         >
-          <component :is="themeMeta.icon" class="size-4" aria-hidden="true" />
-          <span class="flex-1 text-left">主题</span>
-          <span class="text-[12px]">{{ themeMeta.label }}</span>
-        </button>
-        <div class="mt-1 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5">
-          <span class="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[13px] font-semibold text-accent" aria-hidden="true">{{ initial }}</span>
-          <div class="flex min-w-0 flex-1 flex-col leading-tight">
-            <span class="truncate font-medium">{{ session.me?.operator.name }}</span>
-            <span class="text-[12px] text-muted">passkey 登录</span>
+          <Logo />
+          <span class="hidden h-6 items-center rounded-pill bg-surface px-2 text-xs leading-none font-medium tracking-[0.08em] text-muted shadow-inset sm:inline-flex">
+            管理端
+          </span>
+        </RouterLink>
+
+        <div class="flex shrink-0 items-center gap-4">
+          <div class="hidden items-center gap-4 sm:flex">
+            <span
+              class="inline-flex size-10 shrink-0 items-center justify-center rounded-pill bg-surface text-sm font-semibold text-blurple shadow-inset"
+              aria-hidden="true"
+            >
+              {{ initial }}
+            </span>
+            <div class="flex min-w-0 flex-col leading-tight">
+              <span class="max-w-[140px] truncate text-sm font-medium text-ink">{{ session.me?.operator.name }}</span>
+              <span class="text-xs text-muted">passkey 登录</span>
+            </div>
           </div>
+
           <RouterLink
             :to="{ name: 'account' }"
             :aria-current="route.name === 'account' ? 'page' : undefined"
-            class="inline-flex size-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-line-soft hover:text-ink aria-[current=page]:text-accent"
+            :class="[
+              'inline-flex size-11 shrink-0 items-center justify-center rounded-button bg-surface no-underline transition-[box-shadow,color] duration-200 ease-out focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-blurple motion-reduce:transition-none',
+              route.name === 'account'
+                ? 'text-blurple shadow-inset'
+                : 'text-muted shadow-extruded hover:text-ink hover:shadow-hover active:shadow-pressed',
+            ]"
             aria-label="账户与凭证"
             title="账户与凭证"
           >
             <KeyRound class="size-4" aria-hidden="true" />
           </RouterLink>
-          <button type="button" class="inline-flex size-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-bad-soft hover:text-bad" aria-label="退出登录" title="退出登录" @click="logout">
+
+          <button
+            type="button"
+            class="inline-flex size-11 shrink-0 items-center justify-center rounded-button bg-surface text-muted shadow-extruded transition-[box-shadow,color] duration-200 ease-out hover:text-coral hover:shadow-hover active:shadow-pressed focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-blurple motion-reduce:transition-none"
+            aria-label="退出登录"
+            title="退出登录"
+            @click="logout"
+          >
             <LogOut class="size-4" aria-hidden="true" />
           </button>
         </div>
       </div>
+    </header>
+
+    <!-- 窄屏吸顶横向滚动导航栏：每项可点热区 ≥ 44px，不重叠无横向页面溢出 -->
+    <nav
+      ref="mobileNavRef"
+      aria-label="主导航"
+      class="sticky top-0 z-30 w-full overflow-x-auto overscroll-x-contain bg-surface py-6 [scrollbar-width:none] lg:hidden [&::-webkit-scrollbar]:hidden"
+    >
+      <div class="flex w-max items-center gap-4 px-4 sm:px-6">
+        <RouterLink
+          v-for="item in flatItems"
+          :key="item.name"
+          :to="{ name: item.name }"
+          :aria-current="isActive(item) ? 'page' : undefined"
+          :class="[
+            'inline-flex min-h-11 shrink-0 items-center gap-2 rounded-pill bg-surface px-4 py-2 text-sm whitespace-nowrap no-underline transition-[box-shadow,color] duration-200 ease-out focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-blurple motion-reduce:transition-none',
+            isActive(item)
+              ? 'font-medium text-ink shadow-inset'
+              : 'font-normal text-muted shadow-extruded hover:text-ink hover:shadow-hover active:shadow-pressed',
+          ]"
+        >
+          <span v-if="isActive(item)" class="size-2 shrink-0 rounded-pill bg-blurple" aria-hidden="true" />
+          <component
+            :is="item.icon"
+            :class="['size-4 shrink-0', isActive(item) ? 'text-blurple' : 'text-muted']"
+            aria-hidden="true"
+          />
+          <span>{{ item.label }}</span>
+          <span
+            v-if="item.count"
+            :class="[
+              'min-w-6 rounded-pill bg-surface px-2 text-center text-xs leading-5 font-semibold whitespace-nowrap text-blurple tabular',
+              isActive(item) ? 'shadow-hover' : 'shadow-inset',
+            ]"
+          >
+            {{ item.count }}<span class="sr-only"> 待处理</span>
+          </span>
+        </RouterLink>
+      </div>
     </nav>
 
-    <main id="main" tabindex="-1" class="mx-auto flex w-full max-w-[1440px] min-w-0 flex-1 flex-col gap-7 px-4 pt-6 pb-14 sm:px-6 lg:px-9 lg:pt-8">
-      <RouterView />
-    </main>
+    <!-- 主框架：桌面端左侧凸起导航面板 + 右侧顶栏与内容区 -->
+    <div class="mx-auto flex w-full max-w-[1440px] flex-col lg:flex-row lg:items-start lg:gap-8 lg:p-6 xl:p-8">
+      <!-- 桌面端左侧同色凸起导航面板 -->
+      <nav
+        id="side-nav"
+        aria-label="主导航"
+        class="hidden lg:sticky lg:top-6 lg:flex lg:h-[calc(100dvh-3rem)] lg:w-[272px] lg:shrink-0 lg:flex-col lg:rounded-card lg:bg-surface lg:shadow-extruded xl:top-8 xl:h-[calc(100dvh-4rem)]"
+      >
+        <div class="flex items-center justify-between gap-2 px-6 pt-6 pb-4">
+          <RouterLink
+            :to="{ name: 'overview' }"
+            class="group inline-flex min-h-11 items-center rounded-button text-ink no-underline focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-blurple"
+          >
+            <Logo />
+          </RouterLink>
+          <span class="inline-flex h-6 shrink-0 items-center rounded-pill bg-surface px-2 text-xs leading-none font-medium tracking-[0.08em] text-muted shadow-inset">
+            管理端
+          </span>
+        </div>
+
+        <div class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pt-2 pb-6">
+          <div v-for="g in groups" :key="g.label" class="flex flex-col gap-2">
+            <p class="px-4 text-xs leading-[1.4] font-medium tracking-[0.08em] text-muted uppercase">
+              {{ g.label }}
+            </p>
+            <RouterLink
+              v-for="item in g.items"
+              :key="item.name"
+              :to="{ name: item.name }"
+              :aria-current="isActive(item) ? 'page' : undefined"
+              :class="[
+                'group flex min-h-11 items-center gap-2 rounded-button bg-surface px-4 py-2 text-sm no-underline transition-[box-shadow,color] duration-200 ease-out focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-blurple motion-reduce:transition-none',
+                isActive(item)
+                  ? 'font-medium text-ink shadow-inset'
+                  : 'font-normal text-muted hover:text-ink hover:shadow-hover active:shadow-pressed',
+              ]"
+            >
+              <span
+                :class="[
+                  'h-5 w-1.5 shrink-0 rounded-pill transition-colors duration-200 ease-out motion-reduce:transition-none',
+                  isActive(item) ? 'bg-blurple' : 'bg-transparent',
+                ]"
+                aria-hidden="true"
+              />
+              <component
+                :is="item.icon"
+                :class="['size-4 shrink-0 transition-colors duration-200 ease-out motion-reduce:transition-none', isActive(item) ? 'text-blurple' : 'text-muted group-hover:text-ink']"
+                aria-hidden="true"
+              />
+              <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
+              <span
+                v-if="item.count"
+                :class="[
+                  'min-w-6 shrink-0 rounded-pill bg-surface px-2 text-center text-xs leading-5 font-semibold whitespace-nowrap text-blurple tabular',
+                  isActive(item) ? 'shadow-hover' : 'shadow-inset',
+                ]"
+              >
+                {{ item.count }}<span class="sr-only"> 待处理</span>
+              </span>
+            </RouterLink>
+          </div>
+        </div>
+      </nav>
+
+      <!-- 右侧内容列 -->
+      <div class="flex min-w-0 flex-1 flex-col gap-8">
+        <!-- 桌面端顶栏：同色基底靠凸起阴影与留白分层 -->
+        <header class="hidden items-center justify-between gap-8 rounded-card bg-surface px-6 py-4 shadow-extruded lg:flex">
+          <div class="flex min-w-0 items-center gap-4">
+            <span class="text-xs leading-[1.4] font-medium tracking-[0.08em] text-muted uppercase">
+              {{ activeSection.group }}
+            </span>
+            <span class="size-1.5 shrink-0 rounded-pill bg-blurple" aria-hidden="true" />
+            <span class="truncate text-sm font-medium text-ink">{{ activeSection.label }}</span>
+          </div>
+
+          <div class="flex shrink-0 items-center gap-6">
+            <div class="flex items-center gap-4">
+              <span
+                class="inline-flex size-10 shrink-0 items-center justify-center rounded-pill bg-surface text-sm font-semibold text-blurple shadow-inset"
+                aria-hidden="true"
+              >
+                {{ initial }}
+              </span>
+              <div class="flex min-w-0 flex-col leading-tight">
+                <span class="max-w-[180px] truncate text-sm font-medium text-ink">{{ session.me?.operator.name }}</span>
+                <span class="text-xs text-muted">passkey 登录</span>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-4">
+              <RouterLink
+                :to="{ name: 'account' }"
+                :aria-current="route.name === 'account' ? 'page' : undefined"
+                :class="[
+                  'inline-flex size-11 shrink-0 items-center justify-center rounded-button bg-surface no-underline transition-[box-shadow,color] duration-200 ease-out focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-blurple motion-reduce:transition-none',
+                  route.name === 'account'
+                    ? 'text-blurple shadow-inset'
+                    : 'text-muted shadow-extruded hover:text-ink hover:shadow-hover active:shadow-pressed',
+                ]"
+                aria-label="账户与凭证"
+                title="账户与凭证"
+              >
+                <KeyRound class="size-4" aria-hidden="true" />
+              </RouterLink>
+
+              <button
+                type="button"
+                class="inline-flex size-11 shrink-0 items-center justify-center rounded-button bg-surface text-muted shadow-extruded transition-[box-shadow,color] duration-200 ease-out hover:text-coral hover:shadow-hover active:shadow-pressed focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-blurple motion-reduce:transition-none"
+                aria-label="退出登录"
+                title="退出登录"
+                @click="logout"
+              >
+                <LogOut class="size-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main
+          id="main"
+          tabindex="-1"
+          class="flex w-full min-w-0 flex-1 flex-col gap-8 px-4 pt-2 pb-16 focus-visible:rounded-card focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-blurple sm:px-6 lg:px-0 lg:pt-0 lg:pb-8"
+        >
+          <RouterView />
+        </main>
+      </div>
+    </div>
   </div>
 </template>

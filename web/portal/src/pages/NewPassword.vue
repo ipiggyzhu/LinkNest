@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { api, errorText } from '@linknest/api'
-import { Alert, Button, Card, Field } from '@linknest/ui'
+import { Alert, Button, Field } from '@linknest/ui'
 import { CircleCheck } from 'lucide-vue-next'
 import AuthShell from '../components/AuthShell.vue'
 
@@ -41,19 +41,30 @@ async function submit() {
 
 <template>
   <AuthShell>
-    <h1 class="text-[28px] leading-tight font-bold tracking-tight">{{ done ? t('newPassword.doneTitle') : t('newPassword.title') }}</h1>
+    <header class="flex flex-col gap-2">
+      <h1 class="text-2xl font-semibold tracking-[-0.01em] text-ink">{{ done ? t('newPassword.doneTitle') : t('newPassword.title') }}</h1>
+    </header>
     <Alert v-if="!token">{{ t('newPassword.missingToken') }}</Alert>
-    <Card v-else-if="done" class="flex flex-col gap-3 p-5" role="status">
-      <span class="icon-tile bg-ok-soft text-ok"><CircleCheck class="size-5" aria-hidden="true" /></span>
-      <p class="text-muted">{{ t('newPassword.done') }}</p>
-      <RouterLink :to="{ name: 'login' }" class="btn-primary self-start">{{ t('newPassword.toLogin') }}</RouterLink>
-    </Card>
-    <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="submit">
-      <Field v-model="password" :label="t('newPassword.password')" type="password" autocomplete="new-password" :hint="t('newPassword.hint')" :error="shortError" />
-      <Field v-model="confirm" :label="t('newPassword.confirm')" type="password" autocomplete="new-password" :error="mismatch" />
+    <section v-else-if="done" class="flex flex-col gap-6" role="status">
+      <div class="flex items-start gap-4 rounded-card bg-surface p-6 shadow-inset">
+        <CircleCheck class="mt-0.5 size-5 shrink-0 text-mint" aria-hidden="true" />
+        <p class="min-w-0 flex-1 text-sm leading-relaxed text-ink">{{ t('newPassword.done') }}</p>
+      </div>
+      <RouterLink
+        :to="{ name: 'login' }"
+        class="inline-flex min-h-12 w-full items-center justify-center rounded-button bg-blurple px-6 text-sm font-medium text-on-accent no-underline shadow-extruded transition-[box-shadow,color] duration-200 ease-out hover:text-on-accent hover:shadow-hover active:shadow-pressed focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-blurple motion-reduce:transition-none sm:w-auto sm:self-start"
+      >
+        {{ t('newPassword.toLogin') }}
+      </RouterLink>
+    </section>
+    <form v-else class="flex flex-col gap-6" novalidate @submit.prevent="submit">
+      <div class="flex flex-col gap-4">
+        <Field v-model="password" :label="t('newPassword.password')" type="password" autocomplete="new-password" :hint="t('newPassword.hint')" :error="shortError" />
+        <Field v-model="confirm" :label="t('newPassword.confirm')" type="password" autocomplete="new-password" :error="mismatch" />
+      </div>
       <Alert v-if="error">{{ error }}</Alert>
-      <Button type="submit" variant="primary" size="lg" block :loading="busy">{{ t('newPassword.submit') }}</Button>
-      <p class="text-[13px] text-muted">{{ t('newPassword.note') }}</p>
+      <Button type="submit" variant="primary" size="lg" block class="min-h-12" :loading="busy">{{ t('newPassword.submit') }}</Button>
+      <p class="text-sm leading-relaxed text-muted">{{ t('newPassword.note') }}</p>
     </form>
   </AuthShell>
 </template>

@@ -18,10 +18,10 @@ const stats = computed(() => {
   const d = q.data.value
   if (!d) return []
   return [
-    { label: t('invite.invited'), value: String(d.invited) },
-    { label: t('invite.pending'), value: fmt.money(d.pending) },
-    { label: t('invite.settled'), value: fmt.money(d.settled) },
-    { label: t('invite.balance'), value: fmt.money(d.balance) },
+    { key: 'invited', label: t('invite.invited'), value: String(d.invited), dot: '', valueTone: 'text-ink' },
+    { key: 'pending', label: t('invite.pending'), value: fmt.money(d.pending), dot: 'bg-muted', valueTone: 'text-ink' },
+    { key: 'settled', label: t('invite.settled'), value: fmt.money(d.settled), dot: 'bg-mint', valueTone: 'text-ink' },
+    { key: 'balance', label: t('invite.balance'), value: fmt.money(d.balance), dot: 'bg-blurple', valueTone: 'text-blurple' },
   ]
 })
 
@@ -32,50 +32,120 @@ function copy(text: string) {
 
 <template>
   <AppShell :service-name="serviceName">
-    <LoadState :loading="q.isPending.value" :error="q.error.value" :message="q.error.value ? errorText(q.error.value) : undefined" @retry="q.refetch()">
-      <template v-if="q.data.value">
-        <PageHeader :title="t('invite.title')" :lead="q.data.value.enabled ? t('invite.lead', { rate: q.data.value.rate_percent, days: q.data.value.wait_days }) : undefined" />
+    <LoadState
+      :loading="q.isPending.value"
+      :error="q.error.value"
+      :message="q.error.value ? errorText(q.error.value) : undefined"
+      @retry="q.refetch()"
+    >
+      <div v-if="q.data.value" class="flex flex-col gap-8">
+        <PageHeader
+          :title="t('invite.title')"
+          :lead="q.data.value.enabled ? t('invite.lead', { rate: q.data.value.rate_percent, days: q.data.value.wait_days }) : undefined"
+        />
+
         <Alert v-if="!q.data.value.enabled" tone="accent">{{ t('invite.disabled') }}</Alert>
-        <Card as="section" aria-labelledby="link-h" class="relative flex flex-col gap-4 overflow-hidden p-5 md:p-6">
-          <div aria-hidden="true" class="pointer-events-none absolute -top-16 -right-16 size-48 rounded-full bg-accent/10 blur-2xl" />
-          <div class="relative flex items-start gap-3.5">
-            <span class="icon-tile"><Gift class="size-5" aria-hidden="true" /></span>
-            <div class="flex min-w-0 flex-col gap-0.5">
-              <h2 id="link-h" class="font-semibold">{{ t('invite.link') }}</h2>
-              <p class="text-[13px] text-muted">{{ t('invite.code') }}：<span class="font-mono font-medium text-ink">{{ q.data.value.invite_code }}</span></p>
+
+        <Card as="section" aria-labelledby="link-h" class="flex flex-col gap-6 p-6 sm:p-8">
+          <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex min-w-0 items-center gap-4">
+              <span class="flex size-12 shrink-0 items-center justify-center rounded-control bg-surface text-blurple shadow-inset" aria-hidden="true">
+                <Gift class="size-5" />
+              </span>
+              <h2 id="link-h" class="text-lg font-semibold text-ink">{{ t('invite.link') }}</h2>
             </div>
+
+            <button
+              type="button"
+              :aria-label="`${t('common.copy')} ${t('invite.code')} ${q.data.value.invite_code}`"
+              class="neu-code-pill inline-flex min-h-11 max-w-full items-center gap-4 self-start px-6 py-2 text-sm text-muted sm:self-auto"
+              @click="copy(q.data.value.invite_code)"
+            >
+              <span class="shrink-0 text-xs font-medium tracking-[0.08em]">{{ t('invite.code') }}</span>
+              <span class="font-mono font-semibold text-ink break-all">{{ q.data.value.invite_code }}</span>
+              <Copy class="size-4 shrink-0 text-blurple" aria-hidden="true" />
+            </button>
           </div>
-          <template v-if="q.data.value.invite_url">
-            <p class="relative rounded-control border border-line-soft bg-bg px-3.5 py-3 font-mono text-[13px] break-all">{{ q.data.value.invite_url }}</p>
-            <Button variant="primary" class="relative min-h-11 self-start max-sm:w-full" @click="copy(q.data.value.invite_url)">
+
+          <div v-if="q.data.value.invite_url" class="flex flex-col gap-4 sm:flex-row sm:items-stretch sm:gap-6">
+            <p class="flex min-w-0 flex-1 items-center rounded-input bg-surface p-4 font-mono text-sm leading-relaxed text-ink shadow-inset break-all">
+              {{ q.data.value.invite_url }}
+            </p>
+            <Button variant="primary" class="min-h-12 w-full shrink-0 px-6 sm:w-auto" @click="copy(q.data.value.invite_url)">
               <Copy class="size-4" aria-hidden="true" />{{ t('common.copy') }}
             </Button>
-          </template>
-          <p v-else class="relative text-muted">{{ t('invite.noLink') }}</p>
+          </div>
+          <p v-else class="rounded-input bg-surface p-4 text-sm text-muted shadow-inset">{{ t('invite.noLink') }}</p>
         </Card>
-        <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Card v-for="s in stats" :key="s.label" class="flex flex-col gap-1 p-4">
-            <dt class="text-[13px] text-muted">{{ s.label }}</dt>
-            <dd class="text-[22px] font-bold tracking-tight tabular">{{ s.value }}</dd>
+
+        <dl class="grid grid-cols-1 gap-8 sm:grid-cols-2">
+          <Card v-for="s in stats" :key="s.key" class="flex flex-col gap-4 p-6 sm:p-8">
+            <dt class="flex items-center gap-2 text-xs font-medium tracking-[0.08em] text-muted">
+              <span v-if="s.dot" :class="['size-2 shrink-0 rounded-pill', s.dot]" aria-hidden="true" />
+              <span>{{ s.label }}</span>
+            </dt>
+            <dd :class="['text-2xl font-semibold tracking-tight tabular break-words', s.valueTone]">
+              {{ s.value }}
+            </dd>
           </Card>
         </dl>
-        <section aria-labelledby="rec-h" class="flex flex-col gap-3">
-          <h2 id="rec-h" class="text-lg font-semibold">{{ t('invite.records') }}</h2>
-          <Card as="ul" class="overflow-hidden">
-            <li v-for="c in q.data.value.items" :key="c.id" class="flex items-center gap-3.5 border-b border-line-soft px-4 py-3.5 last:border-b-0 md:px-5">
-              <span class="min-w-0 flex-1">
-                <span class="block truncate font-medium">{{ c.invitee_email }}</span>
-                <span class="block text-[13px] text-muted tabular">{{ fmt.dateTime(c.created_at) }}</span>
-              </span>
-              <span class="flex flex-col items-end gap-1">
-                <span class="font-semibold tabular">{{ fmt.money(c.amount) }}</span>
-                <Badge :tone="tone[c.status]">{{ t(`invite.state.${c.status}`) }}</Badge>
-              </span>
+
+        <section aria-labelledby="rec-h" class="flex flex-col gap-6 pt-4">
+          <div class="flex items-center justify-between gap-4 px-2">
+            <h2 id="rec-h" class="text-lg font-semibold text-ink">{{ t('invite.records') }}</h2>
+            <span
+              v-if="q.data.value.items.length > 0"
+              class="inline-flex min-w-10 items-center justify-center rounded-pill bg-surface px-4 py-2 text-xs font-medium text-muted shadow-inset tabular"
+            >
+              {{ q.data.value.items.length }}
+            </span>
+          </div>
+
+          <ul v-if="q.data.value.items.length > 0" class="flex flex-col gap-8">
+            <li v-for="c in q.data.value.items" :key="c.id">
+              <Card class="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:p-8">
+                <div class="flex min-w-0 flex-1 flex-col gap-2">
+                  <span class="text-base font-medium text-ink break-all sm:break-words">{{ c.invitee_email }}</span>
+                  <span class="text-xs text-muted tabular">{{ fmt.dateTime(c.created_at) }}</span>
+                </div>
+
+                <div class="flex shrink-0 items-center justify-between gap-4 pt-2 sm:flex-col sm:items-end sm:gap-2 sm:pt-0">
+                  <span class="text-lg font-semibold text-ink tabular">{{ fmt.money(c.amount) }}</span>
+                  <Badge :tone="tone[c.status]">{{ t(`invite.state.${c.status}`) }}</Badge>
+                </div>
+              </Card>
             </li>
-            <li v-if="q.data.value.items.length === 0"><Empty :title="t('invite.none')" /></li>
+          </ul>
+
+          <Card v-else class="p-8 sm:p-12">
+            <Empty :title="t('invite.none')" />
           </Card>
         </section>
-      </template>
+      </div>
     </LoadState>
   </AppShell>
 </template>
+
+<style scoped>
+.neu-code-pill {
+  border: 0;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-extruded);
+  cursor: pointer;
+  transition: box-shadow 200ms ease-out;
+}
+
+.neu-code-pill:hover {
+  box-shadow: var(--shadow-hover);
+}
+
+.neu-code-pill:active {
+  box-shadow: var(--shadow-pressed);
+}
+
+.neu-code-pill:focus-visible {
+  outline: 2px solid var(--color-blurple);
+  outline-offset: 3px;
+}
+</style>

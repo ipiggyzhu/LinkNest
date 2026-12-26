@@ -108,6 +108,16 @@ export default {
     },
     destStats: '访问统计说明',
     destStatsLead: '为排查线路异常、优化分流，节点会按账号统计访问的主域名或 IP（例如 google.com）及其流量，不记录网址路径和内容。统计保留 {days} 天后自动删除。',
+    emptyLead: '当前账号还没有生效中的订阅，购买套餐后这里会显示你的完整订阅信息。',
+    emptyFeatures: {
+      trafficTitle: '剩余流量与到期时间',
+      trafficText: '实时查看本月已用与剩余流量、重置日及有效期。',
+      nodesTitle: '可用节点',
+      nodesText: '查看当前套餐包含的全部可用节点与运行状态。',
+      importTitle: '一键导入与订阅链接',
+      importText: '支持一键导入常用客户端，也可复制链接或扫码添加。',
+    },
+    emptyNoPayment: '在线购买暂未开启，请联系管理员开通套餐。',
   },
   rules: {
     title: '分流规则',

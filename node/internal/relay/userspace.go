@@ -67,7 +67,15 @@ func (u *Userspace) start() error {
 	base := map[string]any{
 		"log":       map[string]any{"level": u.logLevel, "timestamp": true},
 		"outbounds": []map[string]any{{"type": "direct", "tag": "direct"}},
-		"route":     map[string]any{"final": "direct"},
+		"route": map[string]any{
+			"rules": []map[string]any{{
+				"network":     "udp",
+				"action":      "route",
+				"outbound":    "direct",
+				"udp_connect": true,
+			}},
+			"final": "direct",
+		},
 	}
 	raw, _ := json.Marshal(base)
 	options, err := singjson.UnmarshalExtendedContext[option.Options](ctx, raw)

@@ -41,17 +41,19 @@ async function submit() {
 
 <template>
   <AuthShell back>
-    <div class="flex flex-col gap-2">
-      <h1 class="text-[28px] leading-tight font-bold tracking-tight">{{ t('register.title') }}</h1>
-      <p class="text-muted">{{ t('register.lead') }}</p>
-    </div>
+    <header class="flex flex-col gap-2">
+      <h1 class="text-2xl font-semibold tracking-[-0.01em] text-ink">{{ t('register.title') }}</h1>
+      <p class="text-sm leading-relaxed text-muted">{{ t('register.lead') }}</p>
+    </header>
     <Alert v-if="config.data.value && !config.data.value.registration" tone="warn">{{ t('register.closed') }}</Alert>
-    <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="submit">
-      <Field v-model="email" :label="t('common.email')" type="email" autocomplete="username" inputmode="email" required />
-      <Field v-model="password" :label="t('common.password')" type="password" autocomplete="new-password" :hint="t('newPassword.hint')" required />
-      <Field v-model="invite" :label="t('register.invite')" :hint="needInvite ? t('register.inviteRequired') : t('register.inviteHint')" :required="needInvite" />
+    <form v-else class="flex flex-col gap-6" novalidate @submit.prevent="submit">
+      <div class="flex flex-col gap-4">
+        <Field v-model="email" :label="t('common.email')" type="email" autocomplete="username" inputmode="email" required />
+        <Field v-model="password" :label="t('common.password')" type="password" autocomplete="new-password" :hint="t('newPassword.hint')" required />
+        <Field v-model="invite" :label="t('register.invite')" :hint="needInvite ? t('register.inviteRequired') : t('register.inviteHint')" :required="needInvite" />
+      </div>
       <Alert v-if="error">{{ error }}</Alert>
-      <Button type="submit" variant="primary" size="lg" block :loading="busy" :disabled="!email || !password || (needInvite && !invite)">{{ t('register.submit') }}</Button>
+      <Button type="submit" variant="primary" size="lg" block class="min-h-12" :loading="busy" :disabled="!email || !password || (needInvite && !invite)">{{ t('register.submit') }}</Button>
     </form>
   </AuthShell>
 </template>

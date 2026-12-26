@@ -63,7 +63,7 @@ Content-Type: application/json
 }
 ```
 
-先用 `"dry_run": true` 请求预演。预演会列出线路、端口映射、将新增的入口数和受影响用户数。确认后用返回的 `change_id` 调用 `POST /api/v1/changes/{change_id}:apply`。常规变更会立即应用，超过系统影响阈值时会进入审批。
+先用 `"dry_run": true` 请求预演。预演会列出线路、端口映射、将新增的入口数和受影响用户数。确认后用返回的 `change_id` 调用 `POST /api/v1/changes/{change_id}:apply`。常规变更会立即应用，超过系统影响阈值时会进入审批。计划已过期时接口返回 HTTP 409 和 `change_not_planned` 统一错误；计划状态会变为 `expired`，不会执行变更。
 
 应用成功后 `result` 含 `route_id`、`route_code` 和 `entry_ids`。后端在一个事务里创建 route 和入口，前置机随后收到推送并应用转发。
 

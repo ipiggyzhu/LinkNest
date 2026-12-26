@@ -1300,6 +1300,7 @@ paths:
       responses:
         '200': {description: 预演结果或已执行的变更计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
         '202': {description: 敏感操作，已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '409': {description: 计划不能执行（包括已过期）；返回 change_not_planned 统一错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
         default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
   /api/v1/approvals:
     get:
