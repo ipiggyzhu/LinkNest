@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
+import { usePageQuery } from '@linknest/ui'
 import { toast } from 'vue-sonner'
 import { api, errorText, fmt, isApiError, type List } from '@linknest/api'
 import { Alert, Badge, Button, Card, Code, Empty, LoadState, Section } from '@linknest/ui'
@@ -12,7 +12,7 @@ import { useSession } from '../lib/session'
 
 interface Token { id: number; name: string; scope: string; created_at: string; last_used_at: string | null }
 const session = useSession()
-const tokens = useQuery({ queryKey: ['tokens'], queryFn: () => api.get<List<Token>>('/api/v1/auth/tokens') })
+const tokens = usePageQuery({ queryKey: ['tokens'], queryFn: () => api.get<List<Token>>('/api/v1/auth/tokens') })
 const busy = ref('')
 const bind = ref<{ code: string; how: string } | null>(null)
 const bindError = ref('')

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { usePageQuery } from '@linknest/ui'
+import { useQueryClient } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import { api, errorText, fmt, type TicketDetail } from '@linknest/api'
 import { Alert, Badge, Button, Card, LoadState, Section, StatusDot } from '@linknest/ui'
@@ -12,7 +13,7 @@ import { orderStatuses, ticketStates, userStates } from '../lib/labels'
 const route = useRoute()
 const qc = useQueryClient()
 const id = computed(() => String(route.params.id))
-const q = useQuery({
+const q = usePageQuery({
   queryKey: ['ticket', id],
   queryFn: () => api.get<TicketDetail>('/api/v1/tickets/{id}', { params: { id: id.value } }),
   refetchInterval: 20_000,

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useQuery } from '@tanstack/vue-query'
+import { usePageQuery } from '@linknest/ui'
 import { api, errorText, fmt, type Commission, type ReferralRules } from '@linknest/api'
 import { Badge, Button, Card, Empty, Field, LoadState, Section } from '@linknest/ui'
 import ChangeDialog from '../components/ChangeDialog.vue'
@@ -20,8 +20,8 @@ const filters = [
   { value: 'cancelled', label: '已作废' },
 ]
 const filter = computed(() => (typeof route.query.status === 'string' ? route.query.status : ''))
-const rules = useQuery({ queryKey: ['referral', 'rules'], queryFn: () => api.get<ReferralRules>('/api/v1/referrals/settings') })
-const list = useQuery({
+const rules = usePageQuery({ queryKey: ['referral', 'rules'], queryFn: () => api.get<ReferralRules>('/api/v1/referrals/settings') })
+const list = usePageQuery({
   queryKey: ['referrals', filter],
   queryFn: () => api.get<{ items: Commission[]; totals: { pending: number; frozen: number; settled: number } }>('/api/v1/referrals', { query: { status: filter.value } }),
 })

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
-import { api, errorText, fmt, type List, type Order, type OrderDetail } from '@linknest/api'
+import { usePageInfiniteQuery, usePageQuery } from '@linknest/ui'
+import { adminQueries } from '../lib/queries'
+import { api, errorText, fmt, type Order, type OrderDetail } from '@linknest/api'
 import { Alert, Badge, Button, Card, Empty, Field, LoadState, Section } from '@linknest/ui'
 import ChangeDialog from '../components/ChangeDialog.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -32,14 +33,9 @@ function setQuery(patch: Record<string, string | undefined>) {
   router.replace({ query: next })
 }
 
-const list = useInfiniteQuery({
-  queryKey: ['orders', filter, q],
-  queryFn: ({ pageParam }) => api.get<List<Order>>('/api/v1/orders', { query: { status: filter.value, q: q.value, cursor: pageParam || undefined, limit: 50 } }),
-  initialPageParam: 0,
-  getNextPageParam: (last) => last.next_cursor ?? undefined,
-})
+const list = usePageInfiniteQuery(computed(() => adminQueries.orders(filter.value, q.value)))
 const orders = computed(() => list.data.value?.pages.flatMap((p) => p.items) ?? [])
-const detail = useQuery({
+const detail = usePageQuery({
   queryKey: ['order', selected],
   queryFn: () => api.get<OrderDetail>('/api/v1/orders/{id}', { params: { id: selected.value } }),
   enabled: computed(() => !!selected.value),

@@ -4,6 +4,34 @@
 
 契约源文件是 `api/openapi.yaml`。前端需要更新 `web/packages/api/src/schema.d.ts` 时，在 `web` 目录运行 `pnpm gen:api`。`web/packages/api/src/types.ts` 中的 `Machine.roles` 类型已是 `front | landing` 数组。
 
+## 自动发现已有手动链路
+
+节点机器上报只读采集的转发证据后，运营端从 `GET /api/v1/discovered-links` 读取候选和 `unparsed_evidence`。候选带逐跳的机器、端口、目标和协议；`external_target`、`problem` 与 `conflicts` 可用于引导人工映射。无法解析的采集原文保留供人工核对。
+
+```http
+POST /api/v1/discovered-links/{candidate_id}:adopt
+Idempotency-Key: discovered-adopt-preview-001
+Content-Type: application/json
+
+{"dry_run":true}
+```
+
+预演通过现有 change 框架；正式提交不带 `dry_run`。外部或未解析目标可显式提供 `landing_node_id`，并用 `target_host` / `target_port` 覆盖末跳；`entry_id` 指定现有自定义入口。认领只写 route、roles 与 `manual` forwards，不改机器规则、不向节点下发。若节点没有显式入口，后端会先登记与原隐式直连相同的直连入口，再创建停用 manual 入口，确保认领前后订阅逐字一致。重复认领返回 `already_adopted`。
+
+认领后可显式托管化；前置与中间机器需配置可分配端口段：
+
+```http
+POST /api/v1/discovered-links/{candidate_id}:managed
+Idempotency-Key: discovered-managed-001
+Content-Type: application/json
+
+{"dry_run":true}
+```
+
+先预演再以同一路径执行。计划避开已占用与保留端口，执行时建并行的新托管入口，再将订阅切到新入口。旧 manual 登记保留并停用，不停止或删除旧机器规则。执行结果的 `rollback` 提供停用托管入口、重新启用 manual 入口的 API 说明；旧转发规则是否停由运营者决定。重复调用返回 `already_managed`，不会重复创建入口。
+
+`linknest-node` 默认启动即扫描、每 300 秒再扫描；设置其 `discovery_interval`（秒）可调整周期。系统范围包括本机地址、iptables nat、nftables、socat/gost/realm 进程参数及 realm、HAProxy、nginx stream 常见配置。证据经 token/password 脱敏后走现有 `POST /api/v1/node/report`，扫描失败不阻塞常规 report。
+
 ## 概念
 
 - `front` 是客户端首先连接的前置机。它必须已接入 `linknest-node`，并配置好对外地址和可分配端口段。

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
-import { api, errorText, fmt, type List, type Machine, type PortRange } from '@linknest/api'
+import { usePageQuery } from '@linknest/ui'
+import { adminQueries } from '../lib/queries'
+import { errorText, fmt, type Machine, type PortRange } from '@linknest/api'
 import { Badge, Button, Card, Empty, Field, LoadState } from '@linknest/ui'
 import ChangeDialog from '../components/ChangeDialog.vue'
 import CliHint from '../components/CliHint.vue'
@@ -10,7 +11,7 @@ import Table from '../components/Table.vue'
 import type { ChangeRequest } from '../lib/change'
 import { forwardModes, hopStates, machineStates } from '../lib/labels'
 
-const q = useQuery({ queryKey: ['machines'], queryFn: () => api.get<List<Machine>>('/api/v1/machines'), refetchInterval: 15_000 })
+const q = usePageQuery({ ...adminQueries.machines, refetchInterval: 15_000 })
 const machines = computed(() => q.data.value?.items ?? [])
 const summary = computed(() => {
   let enrolled = 0

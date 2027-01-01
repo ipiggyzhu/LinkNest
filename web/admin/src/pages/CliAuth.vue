@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { useQuery } from '@tanstack/vue-query'
+import { usePageQuery } from '@linknest/ui'
 import { api, errorText, fmt, type CLIGrant } from '@linknest/api'
 import { Alert, Badge, Button, Card, LoadState } from '@linknest/ui'
 import { Terminal } from 'lucide-vue-next'
 
 const route = useRoute()
 const code = computed(() => (typeof route.query.code === 'string' ? route.query.code : ''))
-const q = useQuery({
+const q = usePageQuery({
   queryKey: ['cli-grant', code],
   queryFn: () => api.get<CLIGrant>('/api/v1/auth/cli/grants/{id}', { params: { id: code.value } }),
   enabled: computed(() => !!code.value),

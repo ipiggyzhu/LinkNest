@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useQuery } from '@tanstack/vue-query'
-import { api, errorText, fmt, type List, type Node, type NodeEntry, type NodePlan, type Plan, type RelayRoute } from '@linknest/api'
+import { usePageQuery } from '@linknest/ui'
+import { adminQueries } from '../lib/queries'
+import { api, errorText, fmt, type List, type Node, type NodeEntry, type NodePlan } from '@linknest/api'
 import { Alert, Badge, Button, Card, Field, LoadState, Section, StatusDot } from '@linknest/ui'
 import { Activity, Banknote, ChevronDown, Globe, Users } from 'lucide-vue-next'
 import ChangeDialog from '../components/ChangeDialog.vue'
@@ -14,7 +15,7 @@ import { backends, entryKinds, entryTone, forwardStatus, protocols, show } from 
 
 const route = useRoute()
 const id = computed(() => String(route.params.id))
-const q = useQuery({
+const q = usePageQuery({
   queryKey: ['node', id],
   queryFn: () => api.get<Node>('/api/v1/nodes/{id}', { params: { id: id.value } }),
   refetchInterval: 10_000,
@@ -22,14 +23,14 @@ const q = useQuery({
 const n = computed(() => q.data.value)
 const settings = computed(() => Object.entries(n.value?.settings ?? {}).filter(([, v]) => v !== null && v !== '' && !(typeof v === 'object' && Object.keys(v as object).length === 0)))
 const router = useRouter()
-const plans = useQuery({ queryKey: ['plans'], queryFn: () => api.get<List<Plan>>('/api/v1/plans') })
+const plans = usePageQuery(adminQueries.plans)
 const unattached = computed(() => (plans.data.value?.items ?? []).filter((p) => !n.value?.plans.some((x) => x.id === p.id)))
-const entries = useQuery({
+const entries = usePageQuery({
   queryKey: ['node', id, 'entries'],
   queryFn: () => api.get<List<NodeEntry>>('/api/v1/nodes/{id}/entries', { params: { id: id.value } }),
   refetchInterval: 15_000,
 })
-const routes = useQuery({ queryKey: ['routes'], queryFn: () => api.get<List<RelayRoute>>('/api/v1/routes') })
+const routes = usePageQuery(adminQueries.routes)
 const entryForm = ref({ route: '', suffix: '', address: '', port: '' })
 
 // 登记过的入口（隐含的直连入口没有 ID，不能单独选）

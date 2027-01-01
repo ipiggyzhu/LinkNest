@@ -729,6 +729,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/discovered-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 自动发现手动链式代理候选与无法解析的原始证据 */
+        get: operations["get_discovered_links"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovered-links/{id}:adopt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 零中断认领手动链式代理；仅登记 manual forwards，不下发规则 */
+        post: operations["post_discovered_links_id_adopt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovered-links/{id}:managed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 显式将已认领 manual 链路切换到新托管入口
+         * @description 仅对已认领链路生效。change 预演从机器可分配端口段中避开已占用和保留端口；执行后订阅切至新托管入口，旧 manual 登记保留并停用。绝不自动停止旧机器规则。
+         */
+        post: operations["post_discovered_links_id_managed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/routes/{id}": {
         parameters: {
             query?: never;
@@ -2153,6 +2207,41 @@ export interface components {
             network?: {
                 [key: string]: unknown;
             } | null;
+        };
+        DiscoveredLink: {
+            id: string;
+            /** @enum {string} */
+            status: "candidate" | "needs_mapping" | "adopted";
+            route_code: string;
+            route_id?: number;
+            front_machine: string;
+            front_machine_id: number;
+            listen_port: number;
+            public_port?: number;
+            /** @enum {string} */
+            protocol: "tcp" | "udp";
+            hops: {
+                machine_id?: number;
+                machine?: string;
+                listen_port?: number;
+                public_port?: number;
+                protocol?: string;
+                target_host?: string;
+                target_port?: number;
+                source?: string;
+            }[];
+            landing_machine?: string;
+            landing_machine_id?: number;
+            landing_node_id?: number;
+            landing_node?: string;
+            external_target: boolean;
+            problem?: string;
+            conflicts?: string[];
+            raw_evidence: string[];
+            entry_address?: string;
+            entry_port?: number;
+            /** Format: date-time */
+            scanned_at?: string;
         };
         Error: {
             error?: {
@@ -4078,6 +4167,175 @@ export interface operations {
             };
         };
     };
+    get_discovered_links: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 调用方自报的身份（例如某个 Agent 会话），只写入审计，不参与权限判断 */
+                "X-Actor"?: components["parameters"]["XActor"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 候选链路列表；已认领项目保留并带 route_id */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items?: components["schemas"]["DiscoveredLink"][];
+                        unparsed_evidence?: {
+                            machine?: string;
+                            /** Format: date-time */
+                            scanned_at?: string;
+                            raw?: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description 错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    post_discovered_links_id_adopt: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 调用方自报的身份（例如某个 Agent 会话），只写入审计，不参与权限判断 */
+                "X-Actor"?: components["parameters"]["XActor"];
+                /** @description 同一个 key 重复提交返回首次结果；换了请求内容返回 422 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description 候选链路 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description true 时仅创建 change 预演计划 */
+                    dry_run?: boolean;
+                    /** @description 用于修正未匹配或外部目标的落地节点映射 */
+                    landing_node_id?: number;
+                    /** @description 可选的现有自定义入口；活动入口会保持不变，并单独创建停用的 manual 登记 */
+                    entry_id?: number;
+                    /** @description 可选的末跳目标修正，需与 landing_node_id 一起使用 */
+                    target_host?: string;
+                    target_port?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description 已认领、已幂等返回或 change 预演计划 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 敏感操作已生成审批 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangePlan"];
+                };
+            };
+            /** @description 外部目标、未解析目标或端口/入口冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    post_discovered_links_id_managed: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 调用方自报的身份（例如某个 Agent 会话），只写入审计，不参与权限判断 */
+                "X-Actor"?: components["parameters"]["XActor"];
+                /** @description 同一个 key 重复提交返回首次结果；换了请求内容返回 422 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description 已认领候选链路 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description true 时仅创建 change 预演计划 */
+                    dry_run?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description 已托管化、幂等返回或 change 预演计划 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangePlan"];
+                };
+            };
+            /** @description 敏感操作已生成审批 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangePlan"];
+                };
+            };
+            /** @description 候选尚未认领、非 manual 链路或没有可分配端口 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description 错误 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     get_routes_id: {
         parameters: {
             query?: never;
@@ -4740,7 +4998,15 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    /** @description 只读转发现状，默认启动扫描并每 300 秒采样；任一采集项失败不影响其他上报 */
+                    discovery?: {
+                        /** Format: date-time */
+                        at?: string;
+                        /** @description 原始证据分段，凭据已脱敏 */
+                        raw?: string;
+                    };
+                };
             };
         };
         responses: {
@@ -5473,6 +5739,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChangePlan"];
+                };
+            };
+            /** @description 计划不能执行（包括已过期）；返回 change_not_planned 统一错误 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             /** @description 错误 */

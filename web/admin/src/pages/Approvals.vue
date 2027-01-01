@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useQuery } from '@tanstack/vue-query'
-import { api, errorText, fmt, type ApprovalItem, type List } from '@linknest/api'
+import { usePageQuery } from '@linknest/ui'
+import { errorText, fmt } from '@linknest/api'
 import { Badge, Empty, LoadState } from '@linknest/ui'
 import PageHeader from '../components/PageHeader.vue'
 import Table from '../components/Table.vue'
 import { approvalStates, risks } from '../lib/labels'
+import { adminQueries } from '../lib/queries'
 
 const route = useRoute()
 const router = useRouter()
@@ -17,11 +18,10 @@ const tabs = [
   { value: '', label: '全部' },
 ]
 const status = computed(() => (typeof route.query.status === 'string' ? route.query.status : 'pending'))
-const q = useQuery({
-  queryKey: ['approvals', status],
-  queryFn: () => api.get<List<ApprovalItem>>('/api/v1/approvals', { query: { status: status.value, limit: 100 } }),
+const q = usePageQuery(computed(() => ({
+  ...adminQueries.approvals(status.value),
   refetchInterval: 15_000,
-})
+})))
 </script>
 
 <template>

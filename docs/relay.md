@@ -56,6 +56,27 @@
 
 此外，一个入口也可以不带线路、只填地址和端口，例如购买的 IPLC。这类入口的状态只跟随落地节点。
 
+## 现有手动链路自动发现与认领
+
+`linknest-node` 接入后立即采集一次，之后默认每 300 秒采样；可在节点配置中设置 `discovery_interval`（秒，0 使用默认值）。采样只读本机地址、`iptables-save -t nat`、`nft list ruleset`、转发进程参数，以及常见 realm / HAProxy / nginx 配置文件。采集失败不会影响同步、流量上报或其他采集段；token/password 等参数在节点端脱敏后才通过现有 report 上报。扫描原文只作为机器级快照保存，节点不会修改现存规则。
+
+服务端解析 DNAT、socat、gost、realm、HAProxy 和 nginx stream 证据，按机器地址逐跳追踪并匹配 LinkNest 落地节点。`GET /api/v1/discovered-links` 返回候选、外部/未匹配目标、端口冲突，以及无法解析的原始证据。候选 ID 稳定；已经匹配到现有 manual route 的候选标记为 `adopted`。
+
+零中断认领：
+
+```http
+GET /api/v1/discovered-links
+POST /api/v1/discovered-links/{id}:adopt
+Content-Type: application/json
+Idempotency-Key: <unique-key>
+
+{"dry_run":true}
+```
+
+预演经现有 change 框架生成计划；确认后同一路径不带 `dry_run` 会立即执行。对于外部/未匹配目标，响应以 `external_target` / `unresolved_target` 标识，调用方可补充 `landing_node_id`，并可用 `target_host`、`target_port` 修正末跳；也可传 `entry_id` 指定现有自定义入口。服务端会设置前置与落地角色并登记 `manual` forwards。活动自定义入口保持原样；若节点原来没有显式入口，会先登记与隐式直连完全相同的直连入口，再创建停用的 manual 入口，避免因“有入口但全部停用”而使订阅清空。认领不下发规则、不替换监听；订阅在认领前后保持不变。
+
+将手动链路转换为托管转发是另一个显式迁移动作，不属于认领；认领本身不会自动切换端口或规则。对已认领候选调用 `POST /api/v1/discovered-links/{id}:managed`，可先传 `{"dry_run":true}` 预演。机器必须配置可分配端口段；预演会为新托管入口另分端口并避开现存转发、监听端口和保留端口。执行后订阅切到新入口，旧 manual 登记保留但停用；响应 `rollback` 给出停用托管入口、重新启用 manual 入口的 API。LinkNest 不自动停止或删除机器上原有的手动规则，是否停止由运营者决定。重复调用返回 `already_managed`，不会重复建入口。
+
 ## 运营者怎么用
 
 所有操作都先预演，再执行或转审批。命令名以计划的「契约与代码改动范围」为准。

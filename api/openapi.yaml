@@ -65,6 +65,31 @@ components:
         nodes: {type: array, items: {$ref: '#/components/schemas/MachineRef'}}
         version: {type: integer}
         network: {type: [object, "null"], additionalProperties: true}
+    DiscoveredLink:
+      type: object
+      required: [id, status, route_code, front_machine, front_machine_id, listen_port, protocol, hops, external_target, raw_evidence]
+      properties:
+        id: {type: string}
+        status: {type: string, enum: [candidate, needs_mapping, adopted]}
+        route_code: {type: string}
+        route_id: {type: integer}
+        front_machine: {type: string}
+        front_machine_id: {type: integer}
+        listen_port: {type: integer}
+        public_port: {type: integer}
+        protocol: {type: string, enum: [tcp, udp]}
+        hops: {type: array, items: {type: object, properties: {machine_id: {type: integer}, machine: {type: string}, listen_port: {type: integer}, public_port: {type: integer}, protocol: {type: string}, target_host: {type: string}, target_port: {type: integer}, source: {type: string}}}}
+        landing_machine: {type: string}
+        landing_machine_id: {type: integer}
+        landing_node_id: {type: integer}
+        landing_node: {type: string}
+        external_target: {type: boolean}
+        problem: {type: string}
+        conflicts: {type: array, items: {type: string}}
+        raw_evidence: {type: array, items: {type: string}}
+        entry_address: {type: string}
+        entry_port: {type: integer}
+        scanned_at: {type: string, format: date-time}
     Error:
       type: object
       properties:
@@ -818,6 +843,79 @@ paths:
       responses:
         '200': {description: 成功}
         default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/discovered-links:
+    get:
+      operationId: get_discovered_links
+      summary: "自动发现手动链式代理候选与无法解析的原始证据"
+      x-risk: read
+      x-access: admin
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/XActor'
+      responses:
+        '200':
+          description: 候选链路列表；已认领项目保留并带 route_id
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/DiscoveredLink'}}
+                  unparsed_evidence: {type: array, items: {type: object, properties: {machine: {type: string}, scanned_at: {type: string, format: date-time}, raw: {type: string}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/discovered-links/{id}:adopt:
+    post:
+      operationId: post_discovered_links_id_adopt
+      summary: "零中断认领手动链式代理；仅登记 manual forwards，不下发规则"
+      x-risk: normal
+      x-access: admin
+      x-operation: discovered_link.adopt
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 候选链路 ID}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dry_run: {type: boolean, description: true 时仅创建 change 预演计划}
+                landing_node_id: {type: integer, description: 用于修正未匹配或外部目标的落地节点映射}
+                entry_id: {type: integer, description: 可选的现有自定义入口；活动入口会保持不变，并单独创建停用的 manual 登记}
+                target_host: {type: string, description: 可选的末跳目标修正，需与 landing_node_id 一起使用}
+                target_port: {type: integer}
+      responses:
+        '200': {description: 已认领、已幂等返回或 change 预演计划}
+        '202': {description: 敏感操作已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '409': {description: 外部目标、未解析目标或端口/入口冲突, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/discovered-links/{id}:managed:
+    post:
+      operationId: post_discovered_links_id_managed
+      summary: "显式将已认领 manual 链路切换到新托管入口"
+      description: "仅对已认领链路生效。change 预演从机器可分配端口段中避开已占用和保留端口；执行后订阅切至新托管入口，旧 manual 登记保留并停用。绝不自动停止旧机器规则。"
+      x-risk: normal
+      x-access: admin
+      x-operation: discovered_link.managed
+      security: [{token: []}, {operatorSession: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}, description: 已认领候选链路 ID}
+        - $ref: '#/components/parameters/XActor'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dry_run: {type: boolean, description: true 时仅创建 change 预演计划}
+      responses:
+        '200': {description: 已托管化、幂等返回或 change 预演计划, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '202': {description: 敏感操作已生成审批, content: {application/json: {schema: {$ref: '#/components/schemas/ChangePlan'}}}}
+        '409': {description: 候选尚未认领、非 manual 链路或没有可分配端口, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
   /api/v1/routes/{id}:
     get:
       operationId: get_routes_id
@@ -1057,7 +1155,7 @@ paths:
       requestBody:
         content:
           application/json:
-            schema: {"type": "object", "description": "nodeapi.ReportRequest：同一个 spool 内 seq 严格递增，按 机器 + spool + seq 去重"}
+            schema: {"type": "object", "description": "nodeapi.ReportRequest：同一个 spool 内 seq 严格递增，按机器 + spool + seq 去重", "properties": {"discovery": {"type": "object", "description": "只读转发现状，默认启动扫描并每 300 秒采样；任一采集项失败不影响其他上报", "properties": {"at": {"type": "string", "format": "date-time"}, "raw": {"type": "string", "description": "### addr/iptables/nft/processes/realm/haproxy/nginx 分段的原始证据，凭据已在 node 端脱敏"}}}}}
       responses:
         '200': {description: nodeapi.ReportResponse：已确认的 seq；duplicate 为 true 表示这一批之前已入账}
         default: {description: 错误, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}

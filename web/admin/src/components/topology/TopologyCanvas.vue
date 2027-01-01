@@ -265,11 +265,12 @@ onBeforeUnmount(() => {
             <circle v-if="fiber.wall" :cx="fiber.wall.x" :cy="fiber.wall.y" r="4" class="wall-light" />
             <circle v-if="motionEnabled" r="2.3" fill="#f5ffff"><animateMotion :path="fiber.path" dur="3.4s" repeatCount="indefinite" /></circle>
           </g>
-          <g v-for="plug in plugs" :key="plug.host" class="cable" :class="plug.link ? `cable-${plug.link.state}` : ''">
+          <g v-for="plug in plugs" :key="plug.host" class="cable" :class="[plug.link ? `cable-${plug.link.state}` : '', { 'cable-manual': plug.link?.origin === 'adopted_manual' }]">
             <path :d="cablePath(plug)" class="cable-shadow" /><path :d="cablePath(plug)" class="cable-sheath" /><path :d="cablePath(plug)" class="cable-core" />
             <path v-if="plug.link" :d="cablePath(plug)" class="cable-hit" role="button" tabindex="0" :aria-label="`断开 ${plug.host} 到 ${plug.link.landing}`" @click="emit('disconnect', plug.link)" @keydown.enter.prevent="emit('disconnect', plug.link)" @keydown.space.prevent="emit('disconnect', plug.link)"><title>{{ plug.host }} → {{ plug.link.landing }}</title></path>
           </g>
         </svg>
+        <span v-for="plug in plugs.filter((item) => item.link?.origin === 'adopted_manual')" :key="`manual-${plug.host}`" class="manual-link-badge" :style="{ left: `${(plug.start.x + plug.x) / 2}px`, top: `${(plug.start.y + plug.y) / 2}px` }">纳管</span>
 
         <section class="scene-column computer-column"><header><h2>主机</h2><span>本地设备</span></header><div class="computer-scene"><TopologyComputer /></div></section>
         <section class="scene-column wall-column"><header><h2>GFW</h2></header><div ref="wall" class="firewall" aria-label="GFW 网络边界"><div class="brickwork" /></div></section>
@@ -327,8 +328,11 @@ h2 { margin: 0; font-size: 21px; line-height: 1.5; font-weight: 650; }
 .cable-shadow { stroke: #b1c0d0; stroke-width: 9px; opacity: .55; transform: translate(2px, 3px); }
 .cable-sheath { stroke: #f4f8fc; stroke-width: 7px; }
 .cable-core { stroke: #c1d0df; stroke-width: 2.5px; }
+.cable-manual .cable-sheath { stroke: #dcece6; }
+.cable-manual .cable-core { stroke: #659b87; stroke-dasharray: 7 5; stroke-width: 3px; }
 .cable-failed .cable-core { stroke: #bf928e; }
 .cable-disabled .cable-core { stroke: #a4afbd; }
+.manual-link-badge { position: absolute; z-index: 4; padding: 3px 8px; transform: translate(-50%, -50%); border-radius: 999px; background: #dcece6; color: #426e5e; box-shadow: 2px 2px 5px #c0cbd2, -2px -2px 5px #f8fbff; font-size: 10px; line-height: 1.2; pointer-events: none; }
 .cable-hit { stroke: transparent; stroke-width: 24px; cursor: pointer; pointer-events: stroke; }
 .cable-hit:focus-visible { stroke: #8aacae66; outline: none; }
 .power-plug { position: absolute; z-index: 5; display: block; width: 52px; height: 76px; padding: 2px; border: 0; background: transparent; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; filter: drop-shadow(3px 4px 4px #b4c1d0) drop-shadow(-2px -2px 3px #f8fbff); }
@@ -355,6 +359,7 @@ h2 { margin: 0; font-size: 21px; line-height: 1.5; font-weight: 650; }
   .firewall { min-height: 280px; margin: 16px 0 12px; }
   .power-plug { width: 44px; height: 44px; padding: 0; }
   .power-plug svg { width: 28px; height: 42px; }
+  .manual-link-badge { padding: 2px 5px; font-size: 9px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .fiber animateMotion { display: none; }

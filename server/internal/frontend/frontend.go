@@ -6,13 +6,18 @@ package frontend
 
 import (
 	"bytes"
+	"compress/gzip"
 	"html"
 	"io/fs"
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/andybalholm/brotli"
 )
 
 type mount struct {
@@ -23,6 +28,8 @@ type mount struct {
 type Handler struct {
 	hosts map[string][]mount // 每个 Host 下按前缀从长到短排列
 }
+
+var fingerprintedAsset = regexp.MustCompile(`-[A-Za-z0-9_-]{8,}\.`)
 
 // New 用两个前端的地址建立分发表；地址可以带路径前缀，未配置或没有构建产物的应用被忽略。
 func New(adminURL, portalURL string, admin, portal fs.FS) *Handler {
@@ -74,6 +81,7 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Add("Vary", "Accept-Encoding")
 	if app.prefix != "" && p == app.prefix {
 		// 补上结尾的斜杠，页面里的相对资源路径才会落在前缀下
 		target := app.prefix + "/"
@@ -108,11 +116,73 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request) bool {
 	if name == "index.html" {
 		data = withBase(data, app.prefix+"/")
 	}
-	if strings.HasPrefix(name, "assets/") {
+	if strings.HasPrefix(name, "assets/") && fingerprintedAsset.MatchString(path.Base(name)) {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
+	if len(data) >= 256 && r.Header.Get("Range") == "" && acceptsBrotli(r.Header.Get("Accept-Encoding")) {
+		var compressed bytes.Buffer
+		writer := brotli.NewWriter(&compressed)
+		if _, err := writer.Write(data); err == nil && writer.Close() == nil {
+			data = compressed.Bytes()
+			w.Header().Set("Content-Encoding", "br")
+		}
+	} else if len(data) >= 256 && r.Header.Get("Range") == "" && acceptsGzip(r.Header.Get("Accept-Encoding")) {
+		var compressed bytes.Buffer
+		writer := gzip.NewWriter(&compressed)
+		writeErr := func() error {
+			if _, err := writer.Write(data); err != nil {
+				_ = writer.Close()
+				return err
+			}
+			return writer.Close()
+		}()
+		if writeErr == nil {
+			data = compressed.Bytes()
+			w.Header().Set("Content-Encoding", "gzip")
+		}
 	}
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 	return true
+}
+
+func acceptsGzip(header string) bool {
+	return encodingQuality(header, "gzip") > 0
+}
+
+func acceptsBrotli(header string) bool {
+	return encodingQuality(header, "br") > 0
+}
+
+func encodingQuality(header, wanted string) float64 {
+	wildcard := -1.0
+	for _, encoding := range strings.Split(header, ",") {
+		parts := strings.Split(strings.TrimSpace(encoding), ";")
+		name := strings.ToLower(strings.TrimSpace(parts[0]))
+		if name != wanted && name != "*" {
+			continue
+		}
+		quality := 1.0
+		for _, parameter := range parts[1:] {
+			parameter = strings.TrimSpace(parameter)
+			if strings.HasPrefix(strings.ToLower(parameter), "q=") {
+				parsed, err := strconv.ParseFloat(strings.TrimSpace(parameter[2:]), 64)
+				if err != nil || parsed <= 0 {
+					quality = 0
+				} else {
+					quality = parsed
+				}
+				break
+			}
+		}
+		if name == wanted {
+			return quality
+		}
+		wildcard = quality
+	}
+	if wildcard > 0 {
+		return wildcard
+	}
+	return 0
 }
 
 // withBase 在 <head> 后插入 <base href>：Admin 以相对路径构建，靠它把资源和

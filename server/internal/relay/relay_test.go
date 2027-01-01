@@ -121,8 +121,8 @@ func TestAllocateAvoidsReservedAndRecordsAllocation(t *testing.T) {
 
 func TestAllocateNATWithoutRanges(t *testing.T) {
 	_, err := Allocate([]Hop{hop(machine(1, "nat", "", true))})
-	if apierr.From(err).Code != "port_exhausted" {
-		t.Fatalf("want port_exhausted, got %v", err)
+	if apierr.From(err).Code != "port_range_required" {
+		t.Fatalf("want port_range_required, got %v", err)
 	}
 }
 
@@ -287,6 +287,69 @@ func TestParseNftDnat(t *testing.T) {
 	s := ParseSnapshot("c", "### nft\n\t\ttcp dport 63001 dnat ip to 203.0.113.5:443\n")
 	if len(s.Rules) != 1 || s.Rules[0].From != 63001 || s.Rules[0].TargetHost != "203.0.113.5" || s.Rules[0].TargetPort != 443 {
 		t.Fatalf("nft: %+v", s.Rules)
+	}
+}
+
+func TestParseUserspaceAndProxyForwarders(t *testing.T) {
+	out := `### processes
+/usr/bin/gost -L=tcp://:1443/203.0.113.10:443
+### realm
+[[endpoints]]
+listen = "0.0.0.0:2443"
+remote = "203.0.113.11:443"
+### haproxy
+frontend ingress
+  bind *:3443
+  default_backend landing
+backend landing
+  server origin 203.0.113.12:443 check
+### nginx
+stream {
+  server {
+    listen 4443;
+    proxy_pass 203.0.113.13:443;
+  }
+}
+`
+	snapshot := ParseSnapshot("front", out)
+	if len(snapshot.Rules) != 4 {
+		t.Fatalf("parsed rules: %+v", snapshot.Rules)
+	}
+	want := []struct {
+		source string
+		port   int
+		host   string
+	}{
+		{"gost", 1443, "203.0.113.10"},
+		{"realm", 2443, "203.0.113.11"},
+		{"haproxy", 3443, "203.0.113.12"},
+		{"nginx", 4443, "203.0.113.13"},
+	}
+	for index, expected := range want {
+		rule := snapshot.Rules[index]
+		if rule.Source != expected.source || rule.From != expected.port || rule.TargetHost != expected.host || rule.TargetPort != 443 {
+			t.Errorf("rule %d = %+v, want source=%s port=%d target=%s:443", index, rule, expected.source, expected.port, expected.host)
+		}
+	}
+}
+
+func TestParseRealmAndGostProcessForms(t *testing.T) {
+	for _, sample := range []string{
+		"/usr/local/bin/gost -L tcp://0.0.0.0:10001/target.example:443",
+		"/usr/local/bin/gost -L=tcp://:10001/target.example:443",
+	} {
+		rule, ok := parseProcess(sample)
+		if !ok || rule.From != 10001 || rule.TargetHost != "target.example" || rule.TargetPort != 443 {
+			t.Errorf("gost %q: %+v %v", sample, rule, ok)
+		}
+	}
+	parsed := ParseSnapshot("realm", `### realm
+[[endpoints]]
+listen = "[::]:10002"
+remote = "[2001:db8::1]:443"
+`)
+	if len(parsed.Rules) != 1 || parsed.Rules[0].From != 10002 || parsed.Rules[0].TargetHost != "2001:db8::1" {
+		t.Fatalf("realm IPv6: %+v", parsed.Rules)
 	}
 }
 

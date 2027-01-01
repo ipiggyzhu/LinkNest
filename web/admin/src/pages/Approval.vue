@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { usePageQuery } from '@linknest/ui'
+import { useQueryClient } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import { api, errorText, fmt, type ApprovalDetail } from '@linknest/api'
 import { Alert, Badge, Button, Card, Code, Dialog, LoadState, Section } from '@linknest/ui'
@@ -15,7 +16,7 @@ const qc = useQueryClient()
 const id = computed(() => String(route.params.id))
 // CLI 运行 linknest approval approve <id> 时打开 ?via=cli，审计里记为「CLI 拉起的 passkey」
 const fromCLI = computed(() => route.query.via === 'cli')
-const q = useQuery({
+const q = usePageQuery({
   queryKey: ['approval', id],
   queryFn: () => api.get<ApprovalDetail>('/api/v1/approvals/{id}', { params: { id: id.value } }),
   refetchInterval: (query) => (query.state.data?.status === 'pending' ? 10_000 : false),

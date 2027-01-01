@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useQuery } from '@tanstack/vue-query'
+import { usePageQuery } from '@linknest/ui'
 import { api, errorText, fmt, type List, type RulePreset, type RuleProfile } from '@linknest/api'
 import { Alert, Badge, Button, Card, Empty, Field, LoadState, Section } from '@linknest/ui'
 import { ChevronDown } from 'lucide-vue-next'
@@ -12,11 +12,11 @@ import type { ChangeRequest } from '../lib/change'
 
 const route = useRoute()
 const router = useRouter()
-const list = useQuery({ queryKey: ['rule-profiles'], queryFn: () => api.get<List<RuleProfile>>('/api/v1/rule-profiles') })
+const list = usePageQuery({ queryKey: ['rule-profiles'], queryFn: () => api.get<List<RuleProfile>>('/api/v1/rule-profiles') })
 const profiles = computed(() => list.data.value?.items ?? [])
-const presets = useQuery({ queryKey: ['rule-profiles', 'presets'], queryFn: () => api.get<List<RulePreset>>('/api/v1/rule-profiles/presets') })
+const presets = usePageQuery({ queryKey: ['rule-profiles', 'presets'], queryFn: () => api.get<List<RulePreset>>('/api/v1/rule-profiles/presets') })
 const selectedCode = computed(() => (typeof route.query.profile === 'string' ? route.query.profile : profiles.value[0]?.code))
-const detail = useQuery({
+const detail = usePageQuery({
   queryKey: ['rule-profile', selectedCode],
   queryFn: () => api.get<RuleProfile>('/api/v1/rule-profiles/{id}', { params: { id: selectedCode.value! } }),
   enabled: computed(() => !!selectedCode.value),

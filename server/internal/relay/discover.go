@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ const DiscoverCommand = `echo '### addr'; ip -o addr show 2>/dev/null | awk '{pr
 // Rule 是机器上的一条转发：本机端口段（DNAT 时可能是一段）转到下一跳。TargetPort 为 0 表示端口不变（整段 DNAT）。
 type Rule struct {
 	Source     string `json:"source"` // iptables / nft / socat
+	Protocol   string `json:"protocol,omitempty"`
 	From       int    `json:"from"`
 	To         int    `json:"to"`
 	TargetHost string `json:"target_host"`
@@ -64,6 +66,7 @@ var (
 func ParseSnapshot(machine, out string) Snapshot {
 	snap := Snapshot{Machine: machine}
 	section := ""
+	var haproxy, nginx, realm []string
 	for _, raw := range strings.Split(out, "\n") {
 		line := strings.TrimSpace(raw)
 		if strings.HasPrefix(line, "### ") {
@@ -90,8 +93,21 @@ func ParseSnapshot(machine, out string) Snapshot {
 			if r, ok := parseSocat(line); ok {
 				snap.Rules = append(snap.Rules, r)
 			}
+		case "processes":
+			if r, ok := parseProcess(line); ok {
+				snap.Rules = append(snap.Rules, r)
+			}
+		case "realm":
+			realm = append(realm, line)
+		case "haproxy":
+			haproxy = append(haproxy, line)
+		case "nginx":
+			nginx = append(nginx, line)
 		}
 	}
+	snap.Rules = append(snap.Rules, parseRealm(realm)...)
+	snap.Rules = append(snap.Rules, parseHAProxy(haproxy)...)
+	snap.Rules = append(snap.Rules, parseNginx(nginx)...)
 	return snap
 }
 
@@ -110,7 +126,11 @@ func parseIptables(line string) (Rule, bool) {
 		to, _ = strconv.Atoi(p[2])
 	}
 	tp, _ := strconv.Atoi(d[2])
-	return Rule{Source: "iptables", From: from, To: to, TargetHost: strings.Trim(d[1], "[]"), TargetPort: tp, Line: line}, true
+	protocol := "tcp"
+	if strings.Contains(line, " -p udp ") || strings.Contains(line, " -p udp\t") {
+		protocol = "udp"
+	}
+	return Rule{Source: "iptables", Protocol: protocol, From: from, To: to, TargetHost: strings.Trim(d[1], "[]"), TargetPort: tp, Line: line}, true
 }
 
 func parseNft(line string) (Rule, bool) {
@@ -128,7 +148,11 @@ func parseNft(line string) (Rule, bool) {
 		to, _ = strconv.Atoi(p[2])
 	}
 	tp, _ := strconv.Atoi(d[2])
-	return Rule{Source: "nft", From: from, To: to, TargetHost: d[1], TargetPort: tp, Line: line}, true
+	protocol := "tcp"
+	if strings.Contains(line, "udp dport") {
+		protocol = "udp"
+	}
+	return Rule{Source: "nft", Protocol: protocol, From: from, To: to, TargetHost: d[1], TargetPort: tp, Line: line}, true
 }
 
 func parseSocat(line string) (Rule, bool) {
@@ -143,7 +167,232 @@ func parseSocat(line string) (Rule, bool) {
 	}
 	port, _ := strconv.Atoi(in[1])
 	tp, _ := strconv.Atoi(to[2])
-	return Rule{Source: "socat", From: port, To: port, TargetHost: to[1], TargetPort: tp, Line: line}, true
+	protocol := "tcp"
+	if strings.Contains(strings.ToUpper(in[0]), "UDP") {
+		protocol = "udp"
+	}
+	return Rule{Source: "socat", Protocol: protocol, From: port, To: port, TargetHost: to[1], TargetPort: tp, Line: line}, true
+}
+
+var (
+	reGostListen = regexp.MustCompile(`(?i)(?:^|\s)-L(?:=|\s+)(\S+)`)
+	realmListen  = regexp.MustCompile(`(?i)^\s*listen\s*=\s*["']?([^"'\s#]+)`)
+	realmRemote  = regexp.MustCompile(`(?i)^\s*remote\s*=\s*["']?([^"'\s#]+)`)
+	realmFlag    = regexp.MustCompile(`(?i)(?:^|\s)-(l|r)(?:=|\s+)(\S+)`)
+)
+
+func parseProcess(line string) (Rule, bool) {
+	lower := strings.ToLower(line)
+	if strings.Contains(lower, "socat") {
+		return parseSocat(line)
+	}
+	if strings.Contains(lower, "gost") {
+		listen := reGostListen.FindStringSubmatch(line)
+		if listen == nil {
+			return Rule{}, false
+		}
+		return parseGost(listen[1], line)
+	}
+	if strings.Contains(lower, "realm") {
+		flags := realmFlag.FindAllStringSubmatch(line, -1)
+		listen, remote := "", ""
+		for _, flag := range flags {
+			if strings.EqualFold(flag[1], "l") {
+				listen = flag[2]
+			} else {
+				remote = flag[2]
+			}
+		}
+		if listen != "" && remote != "" {
+			return makeDiscoveredRule("realm", listen, remote, line)
+		}
+	}
+	return Rule{}, false
+}
+
+func parseGost(value, line string) (Rule, bool) {
+	protocol := "tcp"
+	if index := strings.Index(value, "://"); index >= 0 {
+		protocol = strings.ToLower(value[:index])
+		value = value[index+3:]
+	}
+	parts := strings.SplitN(value, "/", 2)
+	if len(parts) != 2 {
+		return Rule{}, false
+	}
+	listen, target := parts[0], parts[1]
+	if i := strings.IndexAny(target, "?#"); i >= 0 {
+		target = target[:i]
+	}
+	if protocol == "" {
+		protocol = "tcp"
+	}
+	if listen == "" || target == "" {
+		return Rule{}, false
+	}
+	return makeDiscoveredRule("gost", listen, target, line, protocol)
+}
+
+func parseRealm(lines []string) []Rule {
+	var result []Rule
+	listen := ""
+	for _, line := range lines {
+		if match := realmListen.FindStringSubmatch(line); match != nil {
+			listen = strings.Trim(match[1], "\"'")
+		}
+		if match := realmRemote.FindStringSubmatch(line); match != nil && listen != "" {
+			if rule, ok := makeDiscoveredRule("realm", listen, strings.Trim(match[1], "\"'"), line); ok {
+				result = append(result, rule)
+			}
+			listen = ""
+		}
+	}
+	return result
+}
+
+func parseHAProxy(lines []string) []Rule {
+	var result []Rule
+	section, sectionName := "", ""
+	bindings := []string{}
+	backendForFrontend := ""
+	backendTargets := map[string]string{}
+	frontends := []struct {
+		binds   []string
+		backend string
+	}{}
+	flush := func() {
+		if section == "frontend" {
+			frontends = append(frontends, struct {
+				binds   []string
+				backend string
+			}{append([]string(nil), bindings...), backendForFrontend})
+		}
+	}
+	for _, raw := range lines {
+		fields := strings.Fields(strings.TrimSpace(raw))
+		if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
+			continue
+		}
+		if fields[0] == "frontend" || fields[0] == "backend" {
+			flush()
+			section, sectionName = fields[0], ""
+			if len(fields) > 1 {
+				sectionName = fields[1]
+			}
+			bindings, backendForFrontend = nil, ""
+			continue
+		}
+		if section == "frontend" && fields[0] == "bind" && len(fields) > 1 {
+			bindings = append(bindings, fields[1])
+		}
+		if section == "frontend" && (fields[0] == "default_backend" || fields[0] == "use_backend") && len(fields) > 1 && backendForFrontend == "" {
+			backendForFrontend = fields[1]
+		}
+		if section == "backend" && fields[0] == "server" && len(fields) > 2 && backendTargets[sectionName] == "" {
+			backendTargets[sectionName] = fields[2]
+		}
+	}
+	flush()
+	for _, frontend := range frontends {
+		target := backendTargets[frontend.backend]
+		for _, bind := range frontend.binds {
+			if rule, ok := makeDiscoveredRule("haproxy", bind, target, bind+" -> "+target); ok {
+				result = append(result, rule)
+			}
+		}
+	}
+	return result
+}
+
+func parseNginx(lines []string) []Rule {
+	var result []Rule
+	var listens []string
+	proxy := ""
+	depth := 0
+	inServer := false
+	flush := func() {
+		if proxy != "" {
+			for _, listen := range listens {
+				if rule, ok := makeDiscoveredRule("nginx", listen, proxy, listen+" -> "+proxy); ok {
+					result = append(result, rule)
+				}
+			}
+		}
+		listens, proxy, inServer, depth = nil, "", false, 0
+	}
+	for _, raw := range lines {
+		line := strings.TrimSpace(strings.SplitN(raw, "#", 2)[0])
+		if strings.HasPrefix(line, "server") && strings.Contains(line, "{") {
+			if inServer {
+				flush()
+			}
+			inServer, depth = true, 1
+			continue
+		}
+		if !inServer {
+			continue
+		}
+		if strings.HasPrefix(line, "listen ") {
+			fields := strings.Fields(strings.TrimSuffix(strings.TrimPrefix(line, "listen "), ";"))
+			if len(fields) > 0 {
+				listens = append(listens, fields[0])
+			}
+		}
+		if strings.HasPrefix(line, "proxy_pass ") {
+			proxy = strings.TrimSuffix(strings.TrimPrefix(line, "proxy_pass "), ";")
+		}
+		depth += strings.Count(line, "{") - strings.Count(line, "}")
+		if depth <= 0 {
+			flush()
+		}
+	}
+	if inServer {
+		flush()
+	}
+	return result
+}
+
+func makeDiscoveredRule(source, listen, target, line string, protocols ...string) (Rule, bool) {
+	listenHost, listenPort, err := parseEndpoint(listen)
+	if err != nil || listenPort < 1 || listenPort > 65535 {
+		return Rule{}, false
+	}
+	targetHost, targetPort, err := parseEndpoint(target)
+	if err != nil || targetPort < 1 || targetPort > 65535 {
+		return Rule{}, false
+	}
+	protocol := "tcp"
+	if len(protocols) > 0 && strings.HasPrefix(strings.ToLower(protocols[0]), "udp") {
+		protocol = "udp"
+	}
+	if strings.HasSuffix(strings.ToLower(listen), "/udp") {
+		protocol = "udp"
+	}
+	_ = listenHost
+	return Rule{Source: source, Protocol: protocol, From: listenPort, To: listenPort, TargetHost: targetHost, TargetPort: targetPort, Line: line}, true
+}
+
+func parseEndpoint(value string) (string, int, error) {
+	value = strings.TrimSpace(strings.Trim(value, "\"'"))
+	if _, err := strconv.Atoi(value); err == nil {
+		value = ":" + value
+	}
+	if strings.HasPrefix(value, ":") {
+		value = "0.0.0.0" + value
+	}
+	if strings.Contains(value, "://") {
+		parsed, err := url.Parse(value)
+		if err != nil {
+			return "", 0, err
+		}
+		value = parsed.Host
+	}
+	host, portText, err := net.SplitHostPort(value)
+	if err != nil {
+		return "", 0, err
+	}
+	port, err := strconv.Atoi(portText)
+	return strings.Trim(host, "[]"), port, err
 }
 
 // Landing 是链路发现的终点：落地节点的地址（可能有多个：节点地址、机器 IP）和端口（对外端口、监听端口）。

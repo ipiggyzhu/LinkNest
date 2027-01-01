@@ -16,6 +16,8 @@ const props = defineProps<{
   request: () => ChangeRequest
   /** 跳过表单，打开就预演（只需要确认的操作）。 */
   confirmOnly?: boolean
+  formatError?: (error: unknown) => string
+  previewNote?: string
 }>()
 const emit = defineEmits<{ done: [plan: ChangePlan] }>()
 const open = defineModel<boolean>('open', { default: false })
@@ -26,6 +28,7 @@ const stage = ref<'form' | 'preview'>('form')
 const plan = ref<ChangePlan>()
 const busy = ref(false)
 const error = ref('')
+const errorMessage = (value: unknown) => props.formatError?.(value) ?? errorText(value)
 
 watch(open, (v) => {
   if (!v) return
@@ -42,7 +45,7 @@ async function doPreview() {
     plan.value = await preview(props.request())
     stage.value = 'preview'
   } catch (e) {
-    error.value = errorText(e)
+    error.value = errorMessage(e)
   } finally {
     busy.value = false
   }
@@ -66,7 +69,7 @@ async function doApply() {
       toast.error(`变更${p.status === 'stale' ? '已作废' : '没有执行'}：${p.error ?? p.status}`)
     }
   } catch (e) {
-    error.value = errorText(e)
+    error.value = errorMessage(e)
   } finally {
     busy.value = false
   }
@@ -87,6 +90,7 @@ async function doApply() {
     </form>
 
     <div v-else-if="plan" class="flex flex-col gap-6">
+      <Alert v-if="previewNote" tone="warn">{{ previewNote }}</Alert>
       <div class="flex flex-col gap-4">
         <div class="flex flex-wrap items-center justify-between gap-4">
           <span class="text-base font-semibold text-ink">{{ plan.summary }}</span>

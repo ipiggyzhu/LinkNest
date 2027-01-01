@@ -1,5 +1,6 @@
 import { computed } from 'vue'
-import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useQueryClient } from '@tanstack/vue-query'
+import { usePageQuery } from '@linknest/ui'
 import { useRouter } from 'vue-router'
 import { api, isApiError, type MySubscription, type PortalConfig } from '@linknest/api'
 
@@ -9,7 +10,7 @@ export const supportContact = import.meta.env.VITE_SUPPORT_CONTACT ?? ''
 /** 我的订阅；没有登录时跳到登录页。 */
 export function useSubscription() {
   const router = useRouter()
-  const q = useQuery({
+  const q = usePageQuery({
     queryKey: ['me', 'subscription'],
     queryFn: async () => {
       try {
@@ -42,13 +43,13 @@ export function useLogout() {
 
 /** 登录前就要知道的设置：是否开放注册、是否开通在线支付。 */
 export function usePortalConfig() {
-  return useQuery({ queryKey: ['config'], queryFn: () => api.get<PortalConfig>('/api/v1/me/config'), staleTime: 5 * 60_000 })
+  return usePageQuery({ queryKey: ['config'], queryFn: () => api.get<PortalConfig>('/api/v1/me/config'), staleTime: 5 * 60_000 })
 }
 
 /** 登录后的接口遇到 401 时回到登录页。 */
 export function useAuthed<T>(key: unknown[], fn: () => Promise<T>, opts: { refetchInterval?: number | ((q: any) => number | false) } = {}) {
   const router = useRouter()
-  return useQuery({
+  return usePageQuery({
     queryKey: key,
     queryFn: async () => {
       try {

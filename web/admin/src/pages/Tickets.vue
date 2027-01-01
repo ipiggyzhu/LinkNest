@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useInfiniteQuery } from '@tanstack/vue-query'
-import { api, errorText, fmt, type List, type Ticket } from '@linknest/api'
+import { usePageInfiniteQuery } from '@linknest/ui'
+import { adminQueries } from '../lib/queries'
+import { errorText, fmt } from '@linknest/api'
 import { Badge, Button, Card, Empty, LoadState } from '@linknest/ui'
 import CliHint from '../components/CliHint.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -19,20 +20,10 @@ const filters = [
   { value: '', label: '全部' },
 ]
 const filter = computed(() => (typeof route.query.status === 'string' ? route.query.status : 'open'))
-const list = useInfiniteQuery({
-  queryKey: ['tickets', filter],
-  queryFn: ({ pageParam }) =>
-    api.get<List<Ticket>>('/api/v1/tickets', {
-      query: {
-        status: filter.value === 'needs_human' ? undefined : filter.value,
-        needs_human: filter.value === 'needs_human' ? 'true' : undefined,
-        cursor: pageParam || undefined,
-      },
-    }),
-  initialPageParam: 0,
-  getNextPageParam: (last) => last.next_cursor ?? undefined,
+const list = usePageInfiniteQuery(computed(() => ({
+  ...adminQueries.tickets(filter.value),
   refetchInterval: 30_000,
-})
+})))
 const tickets = computed(() => list.data.value?.pages.flatMap((p) => p.items) ?? [])
 </script>
 

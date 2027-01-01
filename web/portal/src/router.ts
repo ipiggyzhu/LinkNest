@@ -1,4 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { createNavigation } from '@linknest/ui'
+import { prefetchData } from './lib/prefetch'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -23,4 +25,10 @@ export const router = createRouter({
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
   scrollBehavior: () => ({ top: 0 }),
+})
+
+export const navigation = createNavigation(router, {
+  canPrefetch: () => true,
+  prefetchData,
+  idle: ['orders', 'tickets', 'buy'],
 })

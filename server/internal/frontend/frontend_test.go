@@ -1,19 +1,23 @@
 package frontend
 
 import (
+	"compress/gzip"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/andybalholm/brotli"
 )
 
 func TestHostRoutingAndSPA(t *testing.T) {
 	app := func(title string) fs.FS {
 		return fstest.MapFS{
 			"index.html":         {Data: []byte("<!doctype html><title>" + title + "</title>")},
-			"assets/app-123.js":  {Data: []byte("console.log('" + title + "')")},
+			"assets/app-12345678.js": {Data: []byte(strings.Repeat("console.log('"+title+"');", 32))},
 			"assets/app-123.css": {Data: []byte("body{}")},
 			"assets/font.woff2":  {Data: []byte("font")},
 			"assets/nested/a.js": {Data: []byte("nested")},
@@ -31,7 +35,7 @@ func TestHostRoutingAndSPA(t *testing.T) {
 		{"admin deep link", "GET", "ADMIN.TEST", "/approvals/ap_123?via=cli", true, 200, "Admin", "text/html", "no-cache"},
 		{"trailing slash", "GET", "admin.test", "/approvals/ap_123/", true, 200, "Admin", "text/html", "no-cache"},
 		{"portal deep link", "GET", "my.test:8443", "/reset-password?token=x", true, 200, "Portal", "text/html", "no-cache"},
-		{"js", "GET", "admin.test", "/assets/app-123.js", true, 200, "Admin", "javascript", "public, max-age=31536000, immutable"},
+		{"js", "GET", "admin.test", "/assets/app-12345678.js", true, 200, "Admin", "javascript", "public, max-age=31536000, immutable"},
 		{"favicon", "GET", "admin.test", "/favicon.svg", true, 200, "<svg/>", "image/svg+xml", "no-cache"},
 		{"head", "HEAD", "my.test:8443", "/login", true, 200, "", "text/html", "no-cache"},
 		{"missing js", "GET", "admin.test", "/assets/missing.js", true, 404, "404", "text/plain", "no-cache"},
@@ -81,6 +85,39 @@ func TestHostRoutingAndSPA(t *testing.T) {
 	}
 	if New("https://admin.test", "https://my.test", nil, nil).Serve(httptest.NewRecorder(), httptest.NewRequest("GET", "https://admin.test/", nil)) {
 		t.Fatal("development builds must leave frontend hosting to Vite")
+	}
+
+	r = httptest.NewRequest(http.MethodGet, "https://admin.test/assets/app-12345678.js", nil)
+	r.Header.Set("Accept-Encoding", "gzip")
+	w := httptest.NewRecorder()
+	h.Serve(w, r)
+	decoded, err := gzip.NewReader(w.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decompressed, err := io.ReadAll(decoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(decompressed), "Admin") {
+		t.Fatal("gzip response body does not match the source asset")
+	}
+	if err := decoded.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if w.Header().Get("Content-Encoding") != "gzip" || w.Header().Get("Vary") != "Accept-Encoding" {
+		t.Fatal("missing static asset compression headers")
+	}
+	r = httptest.NewRequest(http.MethodGet, "https://admin.test/assets/app-12345678.js", nil)
+	r.Header.Set("Accept-Encoding", "gzip, br")
+	w = httptest.NewRecorder()
+	h.Serve(w, r)
+	decompressed, err = io.ReadAll(brotli.NewReader(w.Body))
+	if err != nil || !strings.Contains(string(decompressed), "Admin") || w.Header().Get("Content-Encoding") != "br" {
+		t.Fatal("brotli response does not match the source asset")
+	}
+	if acceptsGzip("GZIP; q=0.5") == false || acceptsGzip("gzip;q=0") {
+		t.Fatal("gzip quality values were not honored")
 	}
 }
 

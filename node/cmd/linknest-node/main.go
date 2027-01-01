@@ -120,6 +120,7 @@ func run(args []string) error {
 	log.Info("linknest-node starting", "version", version, "kernel", kernel.Version(), "config", path,
 		"panel", cfg.Panel, "standalone", cfg.Standalone, "spool", sp.ID())
 	a := agent.New(source(cfg, log), k, m, sp, version, log)
+	a.SetDiscoveryInterval(time.Duration(cfg.DiscoveryInterval) * time.Second)
 	rm := relay.NewManager(func() (relay.Backend, error) {
 		n, err := relay.NewNFT()
 		if err != nil {

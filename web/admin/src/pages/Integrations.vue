@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
+import { usePageQuery } from '@linknest/ui'
 import { toast } from 'vue-sonner'
 import { api, errorText, fmt, type AutomationRule, type List, type Webhook } from '@linknest/api'
 import { Badge, Button, Card, Code, Dialog, Empty, Field, LoadState, Section } from '@linknest/ui'
@@ -10,8 +10,8 @@ import Table from '../components/Table.vue'
 import type { ChangeRequest } from '../lib/change'
 import { automationActions, eventKinds } from '../lib/labels'
 
-const hooks = useQuery({ queryKey: ['webhooks'], queryFn: () => api.get<List<Webhook>>('/api/v1/webhooks') })
-const rules = useQuery({ queryKey: ['automations'], queryFn: () => api.get<List<AutomationRule>>('/api/v1/automations') })
+const hooks = usePageQuery({ queryKey: ['webhooks'], queryFn: () => api.get<List<Webhook>>('/api/v1/webhooks') })
+const rules = usePageQuery({ queryKey: ['automations'], queryFn: () => api.get<List<AutomationRule>>('/api/v1/automations') })
 const kindNames = (ks: string[]) => (ks.length ? ks.map((k) => eventKinds[k] ?? k).join('、') : '全部事件')
 
 // Webhook

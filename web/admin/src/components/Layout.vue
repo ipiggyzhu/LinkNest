@@ -1,24 +1,30 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch, type Component } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import {
   BarChart3, Cable, Gift, HardDrive, KeyRound, LayoutDashboard, LogOut, MessagesSquare, Package,
   Plug, Receipt, Route, ScrollText, Server, ShieldCheck, TicketPercent, Users, Waypoints,
 } from 'lucide-vue-next'
-import { api, type ApprovalItem, type List, type Status } from '@linknest/api'
+import { api, type Status } from '@linknest/api'
+import { CachedPage, PageSkeleton } from '@linknest/ui'
 import { useSession } from '../lib/session'
+import { adminQueries } from '../lib/queries'
+import { queryClient } from '../lib/query-client'
+import { navigation } from '../router'
 import Logo from './Logo.vue'
 
 const session = useSession()
 const router = useRouter()
 const route = useRoute()
 const mobileNavRef = ref<HTMLElement | null>(null)
+const destination = computed(() => navigation.pending.value ?? route)
+const stopPrefetch = navigation.start()
+onUnmounted(stopPrefetch)
 
 // 导航上的待审批数，半分钟刷新一次
 const pending = useQuery({
-  queryKey: ['approvals', 'pending'],
-  queryFn: () => api.get<List<ApprovalItem>>('/api/v1/approvals', { query: { status: 'pending' } }),
+  ...adminQueries.approvals('pending'),
   refetchInterval: 30_000,
 })
 const pendingCount = computed(() => (pending.data.value?.items ?? []).filter((a) => a.status === 'pending').length)
@@ -67,10 +73,10 @@ const groups = computed<{ label: string; items: Item[] }[]>(() => [
 ])
 
 const flatItems = computed(() => groups.value.flatMap((g) => g.items))
-const isActive = (i: Item) => i.match.includes(String(route.name))
+const isActive = (i: Item) => i.match.includes(String(destination.value.name))
 
 const activeSection = computed(() => {
-  if (route.name === 'account') return { group: '账户', label: '账户与凭证' }
+  if (destination.value.name === 'account') return { group: '账户', label: '账户与凭证' }
   for (const g of groups.value) {
     const found = g.items.find((i) => isActive(i))
     if (found) return { group: g.label, label: found.label }
@@ -94,6 +100,7 @@ watch(() => route.fullPath, () => nextTick(centerActiveMobileNav))
 
 async function logout() {
   await session.logout()
+  queryClient.clear()
   router.replace({ name: 'login' })
 }
 
@@ -331,7 +338,14 @@ function focusMain() {
           tabindex="-1"
           class="flex w-full min-w-0 flex-1 flex-col gap-8 px-4 pt-2 pb-16 focus-visible:rounded-card focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-blurple sm:px-6 lg:px-0 lg:pt-0 lg:pb-8"
         >
-          <RouterView />
+          <PageSkeleton v-if="navigation.pending.value" :title="activeSection.label" />
+          <div v-show="!navigation.pending.value" class="contents">
+            <RouterView v-slot="{ Component, route: pageRoute }">
+              <KeepAlive :max="navigation.cacheSize">
+                <CachedPage v-if="Component" :key="pageRoute.path" :component="Component" :route="pageRoute" />
+              </KeepAlive>
+            </RouterView>
+          </div>
         </main>
       </div>
     </div>

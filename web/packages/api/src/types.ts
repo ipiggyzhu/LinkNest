@@ -1,4 +1,12 @@
 // 响应类型，对应 server/internal/api 里的视图结构。
+import type { components } from './schema'
+
+export type DiscoveredLink = components['schemas']['DiscoveredLink']
+
+export interface DiscoveredLinksResponse {
+  items: DiscoveredLink[]
+  unparsed_evidence: { machine: string; scanned_at: string; raw: string }[]
+}
 
 export interface Ref {
   id: number

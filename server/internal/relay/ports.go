@@ -197,6 +197,9 @@ func Allocate(hops []Hop) ([]HopPorts, error) {
 	if len(hops) == 0 {
 		return nil, nil
 	}
+	if err := requireConfiguredNATRanges(hops); err != nil {
+		return nil, err
+	}
 	free := func(h Hop, p int) bool {
 		if h.Occupied.Why(p) != "" {
 			return false
@@ -266,6 +269,9 @@ func AllocateGroup(hops []Hop, peers []Hop) ([]HopPorts, []HopPorts, error) {
 	}
 	if len(hops) == 0 {
 		return nil, nil, nil
+	}
+	if err := requireConfiguredNATRanges(append(slices.Clone(hops), peers...)); err != nil {
+		return nil, nil, err
 	}
 	free := func(h Hop, p int) bool {
 		if h.Occupied.Why(p) != "" {
@@ -377,6 +383,9 @@ func hostsOf(hs []Hop) []string {
 // AllocateOne 在一台机器上分配一个端口：依次尝试 prefer 里的本机端口（在端口段内且空闲才用），都不行时取段内最小的空闲端口。
 // 给已有入口的线路插入一跳时用它，让新的一跳沿用相邻跳或订阅里的端口号。
 func AllocateOne(h Hop, prefer []int) (HopPorts, error) {
+	if err := requireConfiguredNATRanges([]Hop{h}); err != nil {
+		return HopPorts{}, err
+	}
 	inRange := func(p int) bool {
 		for _, r := range Ranges(h.Machine) {
 			if r.Contains(p) {
@@ -402,6 +411,23 @@ func AllocateOne(h Hop, prefer []int) (HopPorts, error) {
 		}
 	}
 	return HopPorts{}, Exhausted(h.Machine)
+}
+
+func requireConfiguredNATRanges(hops []Hop) error {
+	for _, h := range hops {
+		if !h.Machine.Nat {
+			continue
+		}
+		ranges, err := ParseRanges(h.Machine.PortRanges)
+		if err != nil {
+			return apierr.BadRequest("invalid_port_ranges", "%v", err)
+		}
+		if len(ranges) == 0 {
+			return apierr.BadRequest("port_range_required", "NAT 机器 %s 未配置端口段", h.Machine.Host).
+				WithHint("NAT 机器需填写服务商提供的端口映射段，例如本机 20000-20099 映射到外网 30000 时填写 20000-20099:30000")
+		}
+	}
+	return nil
 }
 
 // LocalPort 返回外网端口在这台机器上对应的本机端口；不在任何 NAT 段内时本机端口等于外网端口。

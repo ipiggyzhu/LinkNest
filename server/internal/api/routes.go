@@ -119,6 +119,9 @@ func (s *Server) routes() []route {
 		{"PATCH", "/api/v1/machines/{id}/roles", accessAdmin, "normal", "machine.set_roles", "设置机器角色标签：front、landing 或两者", s.mutate("machine.set_roles", pathRef("machine"))},
 
 		// 中转线路
+		{"GET", "/api/v1/discovered-links", accessAdmin, "read", "", "自动发现的手动链式代理候选", s.discoveredLinks},
+		{"POST", "/api/v1/discovered-links/{id}:adopt", accessAdmin, "normal", "discovered_link.adopt", "零中断认领已有手动链式代理", s.discoveredLinkAdopt},
+		{"POST", "/api/v1/discovered-links/{id}:managed", accessAdmin, "normal", "discovered_link.managed", "显式创建并切换到托管链路入口", s.discoveredLinkManaged},
 		{"GET", "/api/v1/routes", accessAdmin, "read", "", "线路列表：跳、入口状态、今日与本月流量", s.routeList},
 		{"GET", "/api/v1/routes/traffic", accessAdmin, "read", "", "全部线路每天的流量", s.routeTraffic},
 		{"POST", "/api/v1/routes:discover", accessAdmin, "read", "", "链路发现（只读）：按各机器的转发现状从入口追到落地节点", s.routeDiscover},

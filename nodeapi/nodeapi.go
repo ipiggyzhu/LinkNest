@@ -191,6 +191,13 @@ type ReportRequest struct {
 	Relay    *RelayStatus    `json:"relay,omitempty"`
 	// Listening 是本机正在监听的 TCP / UDP 端口，面板分配转发端口时避开。nil 表示本批没有采集。
 	Listening []int `json:"listening,omitempty"`
+	// Discovery 是只读的机器转发现状采样；Raw 使用 ### section 分段格式。
+	Discovery *DiscoveryReport `json:"discovery,omitempty"`
+}
+
+type DiscoveryReport struct {
+	At  time.Time `json:"at"`
+	Raw string    `json:"raw"`
 }
 
 type NodeReport struct {

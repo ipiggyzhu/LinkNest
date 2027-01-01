@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // 中转线路：每条线路经过哪些中转、各入口是否可用、今天和本月的流量、近 7 天曲线、每跳转发与探测。
 import { computed, ref } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
-import { api, errorText, fmt, type List, type Plan, type RelayRoute, type RouteTraffic } from '@linknest/api'
+import { usePageQuery } from '@linknest/ui'
+import { adminGetQuery, adminQueries } from '../lib/queries'
+import { errorText, fmt, type RelayRoute, type RouteTraffic } from '@linknest/api'
 import { Badge, Button, Card, Empty, Field, LoadState, Section } from '@linknest/ui'
 import BarChart from '../components/BarChart.vue'
 import ChangeDialog from '../components/ChangeDialog.vue'
@@ -12,9 +13,9 @@ import Table from '../components/Table.vue'
 import type { ChangeRequest } from '../lib/change'
 import { entryTone, forwardStatus, hopStates } from '../lib/labels'
 
-const q = useQuery({ queryKey: ['routes'], queryFn: () => api.get<List<RelayRoute>>('/api/v1/routes'), refetchInterval: 15_000 })
-const traffic = useQuery({ queryKey: ['routes', 'traffic'], queryFn: () => api.get<RouteTraffic>('/api/v1/routes/traffic', { query: { days: 7 } }) })
-const plans = useQuery({ queryKey: ['plans'], queryFn: () => api.get<List<Plan>>('/api/v1/plans') })
+const q = usePageQuery({ ...adminQueries.routes, refetchInterval: 15_000 })
+const traffic = usePageQuery(adminGetQuery<RouteTraffic>('/api/v1/routes/traffic', ['routes', 'traffic'], { days: 7 }))
+const plans = usePageQuery(adminQueries.plans)
 const routes = computed(() => q.data.value?.items ?? [])
 const selected = ref<string>()
 const current = computed(() => routes.value.find((r) => r.code === selected.value) ?? routes.value[0])

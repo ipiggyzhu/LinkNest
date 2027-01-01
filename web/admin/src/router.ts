@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useSession } from './lib/session'
+import { createNavigation } from '@linknest/ui'
+import { prefetchData } from './lib/prefetch'
 
 export const router = createRouter({
   // 不传 base：vue-router 读服务端注入的 <base href>，Admin 挂在子路径下时路由也落在它下面
@@ -39,6 +41,13 @@ export const router = createRouter({
     },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
+})
+
+export const navigation = createNavigation(router, {
+  canPrefetch: () => !!useSession().me,
+  prefetchData,
+  idle: ['approvals', 'tickets', 'nodes'],
+  secondary: ['machines', 'plans'],
 })
 
 router.beforeEach(async (to) => {

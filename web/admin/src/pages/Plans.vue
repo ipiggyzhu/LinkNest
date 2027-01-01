@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useQuery } from '@tanstack/vue-query'
-import { api, errorText, fmt, type ApprovalItem, type List, type Node, type Plan, type PlanEntry, type PlanRevision, type RuleProfile } from '@linknest/api'
+import { usePageQuery } from '@linknest/ui'
+import { adminQueries } from '../lib/queries'
+import { api, errorText, fmt, type List, type Plan, type PlanEntry, type PlanRevision, type RuleProfile } from '@linknest/api'
 import { Badge, Button, Card, Empty, Field, LoadState, Section, StatusDot } from '@linknest/ui'
 import ChangeDialog from '../components/ChangeDialog.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -12,19 +13,19 @@ import { entryKinds, entryTone, periods, priceText, resetMethods } from '../lib/
 
 const route = useRoute()
 const router = useRouter()
-const list = useQuery({ queryKey: ['plans'], queryFn: () => api.get<List<Plan>>('/api/v1/plans') })
+const list = usePageQuery(adminQueries.plans)
 const plans = computed(() => list.data.value?.items ?? [])
 const selectedCode = computed(() => (typeof route.query.plan === 'string' ? route.query.plan : plans.value[0]?.code))
-const detail = useQuery({
+const detail = usePageQuery({
   queryKey: ['plan', selectedCode],
   queryFn: () => api.get<Plan>('/api/v1/plans/{id}', { params: { id: selectedCode.value! } }),
   enabled: computed(() => !!selectedCode.value),
 })
 // 节点状态和待审批的变更用于右侧详情：哪些节点在线、哪些改动在等批准
-const nodes = useQuery({ queryKey: ['nodes'], queryFn: () => api.get<List<Node>>('/api/v1/nodes') })
-const pending = useQuery({ queryKey: ['approvals', 'pending'], queryFn: () => api.get<List<ApprovalItem>>('/api/v1/approvals', { query: { status: 'pending' } }) })
+const nodes = usePageQuery(adminQueries.nodes)
+const pending = usePageQuery(adminQueries.approvals('pending'))
 const nodeState = (id: number) => nodes.data.value?.items.find((n) => n.id === id)?.state ?? 'pending'
-const ruleProfiles = useQuery({ queryKey: ['rule-profiles'], queryFn: () => api.get<List<RuleProfile>>('/api/v1/rule-profiles') })
+const ruleProfiles = usePageQuery({ queryKey: ['rule-profiles'], queryFn: () => api.get<List<RuleProfile>>('/api/v1/rule-profiles') })
 const ruleName = (code: string | null) => (code ? (ruleProfiles.data.value?.items.find((r) => r.code === code)?.name ?? code) : '内置规则')
 // 入口名是「节点名 · 后缀」，节点名已经在上一行，这里只显示后缀；没有后缀的是节点自己的地址
 const entryLabel = (node: string, e: PlanEntry) => (e.name.startsWith(node + ' · ') ? e.name.slice(node.length + 3) : e.name === node ? '节点地址' : e.name)
@@ -44,7 +45,7 @@ const planPending = computed(() => {
   if (!p) return []
   return (pending.data.value?.items ?? []).filter((a) => a.status === 'pending' && (a.summary.includes(p.name) || a.summary.includes(p.code)))
 })
-const history = useQuery({
+const history = usePageQuery({
   queryKey: ['plan', selectedCode, 'revisions'],
   queryFn: () => api.get<{ items: PlanRevision[] }>('/api/v1/plans/{id}/revisions', { params: { id: selectedCode.value! } }),
   enabled: computed(() => !!selectedCode.value),

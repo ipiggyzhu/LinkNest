@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useQuery } from '@tanstack/vue-query'
+import { usePageQuery } from '@linknest/ui'
 import { api, errorText, fmt, type NodeCostReport, type RevenueReport, type TrafficReport } from '@linknest/api'
 import { Card, Empty, LoadState, Section, StatusDot } from '@linknest/ui'
 import BarChart from '../components/BarChart.vue'
@@ -20,17 +20,17 @@ const tab = computed(() => (typeof route.query.tab === 'string' ? route.query.ta
 const days = computed(() => Number(route.query.days ?? 30))
 const set = (patch: Record<string, string>) => router.replace({ query: { ...route.query, ...patch } })
 
-const revenue = useQuery({
+const revenue = usePageQuery({
   queryKey: ['report', 'revenue', days],
   queryFn: () => api.get<RevenueReport>('/api/v1/reports/revenue', { query: { days: days.value } }),
   enabled: computed(() => tab.value === 'revenue'),
 })
-const traffic = useQuery({
+const traffic = usePageQuery({
   queryKey: ['report', 'traffic', days],
   queryFn: () => api.get<TrafficReport>('/api/v1/reports/traffic', { query: { days: days.value } }),
   enabled: computed(() => tab.value === 'traffic'),
 })
-const nodes = useQuery({
+const nodes = usePageQuery({
   queryKey: ['report', 'nodes', days],
   queryFn: () => api.get<NodeCostReport>('/api/v1/reports/nodes', { query: { days: days.value } }),
   enabled: computed(() => tab.value === 'nodes'),

@@ -69,7 +69,7 @@ func All(d *Deps) []change.Operation {
 		&NodeProvision{d}, &NodeUpdate{d}, &NodeAttach{d, true}, &NodeAttach{d, false}, &NodeSetEntries{d},
 		&NodeDelete{d}, &NodeRotateKey{d}, &MachineRevoke{d},
 		&MachineSetNetwork{d}, &MachineSetRoles{d}, &MachineLink{d}, &RouteCreate{d}, &RouteUpdate{d}, &RouteDelete{d}, &RouteApply{d},
-		&EntryAdd{d}, &EntrySetEnabled{d, true}, &EntrySetEnabled{d, false}, &EntryDelete{d}, &EntryAdopt{d},
+		&EntryAdd{d}, &EntrySetEnabled{d, true}, &EntrySetEnabled{d, false}, &EntryDelete{d}, &EntryAdopt{d}, &DiscoveredLinkAdopt{d}, &DiscoveredLinkManaged{d},
 		&TemplateCreate{d}, &TemplateUpdate{d},
 		&PlanCreate{d}, &PlanUpdate{d}, &PlanDelete{d},
 		&RuleProfileCreate{d}, &RuleProfileUpdate{d}, &RuleProfileRefresh{d}, &RuleProfileDelete{d},

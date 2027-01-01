@@ -363,6 +363,15 @@ func (h *Handler) Report(c *gin.Context) {
 		if relayEvents, relayResolved, err = storeForwards(c, q, m, req); err != nil {
 			return err
 		}
+		if req.Discovery != nil && len(req.Discovery.Raw) <= 4<<20 {
+			at := req.Discovery.At
+			if at.IsZero() {
+				at = req.At
+			}
+			if err := q.SaveDiscoverySnapshot(c, db.SaveDiscoverySnapshotParams{MachineID: m.ID, ScannedAt: at, Raw: req.Discovery.Raw}); err != nil {
+				return err
+			}
+		}
 		for _, r := range req.Nodes {
 			n, err := q.GetNodeForReport(c, r.ID)
 			if store.IsNotFound(err) {

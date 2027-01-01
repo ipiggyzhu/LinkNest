@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useQuery } from '@tanstack/vue-query'
-import { api, errorText, fmt, type List, type Node } from '@linknest/api'
+import { usePageQuery } from '@linknest/ui'
+import { adminQueries } from '../lib/queries'
+import { errorText, fmt, type Node } from '@linknest/api'
 import { Empty, LoadState, StatusDot } from '@linknest/ui'
 import { Activity, CheckCircle2, Server, Users } from 'lucide-vue-next'
 import CliHint from '../components/CliHint.vue'
@@ -12,7 +13,7 @@ import { backends, protocols } from '../lib/labels'
 
 const route = useRoute()
 const router = useRouter()
-const q = useQuery({ queryKey: ['nodes'], queryFn: () => api.get<List<Node>>('/api/v1/nodes'), refetchInterval: 15_000 })
+const q = usePageQuery({ ...adminQueries.nodes, refetchInterval: 15_000 })
 const all = computed(() => q.data.value?.items ?? [])
 const count = (s?: string) => all.value.filter((n) => !s || n.state === s).length
 const state = computed(() => (typeof route.query.state === 'string' ? route.query.state : ''))

@@ -26,6 +26,8 @@ type Config struct {
 	// Standalone 不为空时不连面板，从这个本地文件读取节点和用户（格式见 control.LocalState），
 	// 上报写到同目录的 reports.jsonl。
 	Standalone string `yaml:"standalone,omitempty"`
+	// DiscoveryInterval 是只读转发扫描周期，秒；默认 300，0 也使用默认值。
+	DiscoveryInterval int `yaml:"discovery_interval,omitempty"`
 }
 
 func Default() *Config {
@@ -64,6 +66,9 @@ func (c *Config) Save(path string) error {
 }
 
 func (c *Config) Validate() error {
+	if c.DiscoveryInterval < 0 {
+		return errors.New("discovery_interval 不能小于 0")
+	}
 	if c.Standalone != "" {
 		return nil
 	}

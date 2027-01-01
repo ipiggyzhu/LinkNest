@@ -7,10 +7,12 @@ import { useI18n } from 'vue-i18n'
 import { Gift, House, LifeBuoy, LogOut, ReceiptText, ShoppingBag, UserRound } from 'lucide-vue-next'
 import Brand from './Brand.vue'
 import { useLogout, usePortalConfig } from '../session'
+import { navigation } from '../router'
 
 defineProps<{ serviceName: string; wide?: boolean }>()
 const { t } = useI18n()
 const route = useRoute()
+const destination = computed(() => navigation.pending.value ?? route)
 const logout = useLogout()
 const config = usePortalConfig()
 
@@ -26,7 +28,7 @@ const items = computed(() =>
     ] as (Item | null)[]
   ).filter((x): x is Item => !!x),
 )
-const active = (i: Item) => i.match.includes(String(route.name))
+const active = (i: Item) => i.match.includes(String(destination.value.name))
 </script>
 
 <template>

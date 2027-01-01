@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
-import { api, errorText, fmt, type List, type Plan, type User, type UserDetail } from '@linknest/api'
+import { usePageInfiniteQuery, usePageQuery } from '@linknest/ui'
+import { adminQueries } from '../lib/queries'
+import { api, errorText, fmt, type User, type UserDetail } from '@linknest/api'
 import { Badge, Button, Card, Empty, Field, LoadState, Progress, Section } from '@linknest/ui'
 import ChangeDialog from '../components/ChangeDialog.vue'
 import DestinationRanking from '../components/DestinationRanking.vue'
@@ -34,23 +35,9 @@ function setQuery(patch: Record<string, string | undefined>) {
   router.replace({ query: next })
 }
 
-const list = useInfiniteQuery({
-  queryKey: ['users', filter, q],
-  queryFn: ({ pageParam }) =>
-    api.get<List<User>>('/api/v1/users', {
-      query: {
-        q: q.value,
-        state: filter.value === 'expiring' ? 'active' : filter.value,
-        expiring_within_days: filter.value === 'expiring' ? 7 : undefined,
-        cursor: pageParam || undefined,
-        limit: 50,
-      },
-    }),
-  initialPageParam: 0,
-  getNextPageParam: (last) => last.next_cursor ?? undefined,
-})
+const list = usePageInfiniteQuery(computed(() => adminQueries.users(filter.value, q.value)))
 const users = computed(() => list.data.value?.pages.flatMap((p) => p.items) ?? [])
-const detail = useQuery({
+const detail = usePageQuery({
   queryKey: ['user', selected],
   queryFn: () => api.get<UserDetail>('/api/v1/users/{id}', { params: { id: selected.value } }),
   enabled: computed(() => !!selected.value),
@@ -58,7 +45,7 @@ const detail = useQuery({
 const email = (e: string) => (reveal.value ? e : fmt.maskEmail(e))
 
 // 手动操作：和 linknest user 命令一样走变更计划
-const plans = useQuery({ queryKey: ['plans'], queryFn: () => api.get<List<Plan>>('/api/v1/plans') })
+const plans = usePageQuery(adminQueries.plans)
 type Op = { kind: 'edit' | 'create' | 'confirm'; title: string; description?: string; request: () => ChangeRequest }
 const op = ref<Op>()
 const opOpen = ref(false)

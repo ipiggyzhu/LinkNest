@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, type Component } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
-import { api, errorText, fmt, type Audit, type List, type Node, type Status } from '@linknest/api'
+import { usePageQuery } from '@linknest/ui'
+import { errorText, fmt, type Audit, type List, type Node } from '@linknest/api'
 import { Badge, Button, Card, Empty, LoadState, Section, StatusDot, type Tone } from '@linknest/ui'
+import { adminQueries, adminGetQuery } from '../lib/queries'
 import PageHeader from '../components/PageHeader.vue'
 import Table from '../components/Table.vue'
 import { results } from '../lib/labels'
 import { Activity, Banknote, RefreshCw, Server, Users } from 'lucide-vue-next'
 
-const status = useQuery({ queryKey: ['status'], queryFn: () => api.get<Status>('/api/v1/status'), refetchInterval: 15_000 })
-const audit = useQuery({ queryKey: ['audit', 'recent'], queryFn: () => api.get<List<Audit>>('/api/v1/audit', { query: { limit: 5 } }), refetchInterval: 30_000 })
+const status = usePageQuery({ ...adminQueries.status, refetchInterval: 15_000 })
+const audit = usePageQuery({ ...adminGetQuery<List<Audit>>('/api/v1/audit', ['audit', 'recent'], { limit: 5 }), refetchInterval: 30_000 })
 
 const todoKinds: Record<string, { label: string; tone: Tone }> = {
   approval: { label: '待审批', tone: 'warn' },

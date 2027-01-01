@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useInfiniteQuery } from '@tanstack/vue-query'
+import { usePageInfiniteQuery } from '@linknest/ui'
 import { api, errorText, fmt, type Audit, type List } from '@linknest/api'
 import { Badge, Button, Card, Empty, LoadState } from '@linknest/ui'
 import PageHeader from '../components/PageHeader.vue'
@@ -24,7 +24,7 @@ function apply() {
   router.replace({ query: next })
 }
 
-const list = useInfiniteQuery({
+const list = usePageInfiniteQuery({
   queryKey: ['audit', q, entry, result, target],
   queryFn: ({ pageParam }) =>
     api.get<List<Audit>>('/api/v1/audit', { query: { q: q.value, entry: entry.value, result: result.value, target: target.value, cursor: pageParam || undefined, limit: 50 } }),
@@ -32,7 +32,7 @@ const list = useInfiniteQuery({
   getNextPageParam: (last) => last.next_cursor ?? undefined,
   refetchInterval: 30_000,
 })
-const rows = computed(() => list.data.value?.pages.flatMap((p) => p.items) ?? [])
+const rows = computed(() => list.data.value?.pages.flatMap((page: List<Audit>) => page.items) ?? [])
 </script>
 
 <template>

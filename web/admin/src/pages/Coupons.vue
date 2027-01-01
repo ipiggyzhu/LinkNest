@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
+import { usePageQuery } from '@linknest/ui'
 import { api, errorText, fmt, type Coupon, type List, type Plan } from '@linknest/api'
 import { Badge, Button, Empty, Field, LoadState } from '@linknest/ui'
 import ChangeDialog from '../components/ChangeDialog.vue'
@@ -9,8 +9,8 @@ import Table from '../components/Table.vue'
 import { cents, periodKeys, type ChangeRequest } from '../lib/change'
 import { couponStates, periods } from '../lib/labels'
 
-const list = useQuery({ queryKey: ['coupons'], queryFn: () => api.get<List<Coupon>>('/api/v1/coupons') })
-const plans = useQuery({ queryKey: ['plans'], queryFn: () => api.get<List<Plan>>('/api/v1/plans') })
+const list = usePageQuery({ queryKey: ['coupons'], queryFn: () => api.get<List<Coupon>>('/api/v1/coupons') })
+const plans = usePageQuery({ queryKey: ['plans'], queryFn: () => api.get<List<Plan>>('/api/v1/plans') })
 const coupons = computed(() => list.data.value?.items ?? [])
 const enabledCount = computed(() => coupons.value.filter((c) => c.enabled).length)
 const disabledCount = computed(() => coupons.value.filter((c) => !c.enabled).length)

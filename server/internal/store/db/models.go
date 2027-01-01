@@ -280,6 +280,13 @@ type MachineRole struct {
 	UpdatedAt time.Time
 }
 
+type DiscoverySnapshot struct {
+	MachineID int64
+	Host      string
+	ScannedAt time.Time
+	Raw       string
+}
+
 type MachineSpool struct {
 	MachineID int64
 	Spool     string

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ipiggyzhu/linknest/node/internal/control"
+	"github.com/ipiggyzhu/linknest/node/internal/discovery"
 	"github.com/ipiggyzhu/linknest/node/internal/kernel"
 	"github.com/ipiggyzhu/linknest/node/internal/meter"
 	"github.com/ipiggyzhu/linknest/node/internal/relay"
@@ -37,8 +38,10 @@ type Agent struct {
 	gap      time.Duration // 即 RebuildGap，测试里调小
 
 	// 落地访问统计：上次带上统计的上报时间与周期（即 nodeapi.DestinationInterval，测试里调小）
-	lastDest     time.Time
-	destInterval time.Duration
+	lastDest          time.Time
+	destInterval      time.Duration
+	lastDiscovery     time.Time
+	discoveryInterval time.Duration
 }
 
 // local 是一个节点在本地已应用的状态。
@@ -57,7 +60,14 @@ func New(src control.Source, k *kernel.Kernel, m *meter.Meter, sp *spool.Spool, 
 		nodes:    map[int64]*local{},
 		settings: nodeapi.Settings{ReportInterval: 60, SyncInterval: 60, DeviceTTL: 300},
 		syncNow:  make(chan struct{}, 1), report: make(chan struct{}, 1), now: time.Now, gap: RebuildGap,
-		destInterval: nodeapi.DestinationInterval,
+		destInterval:      nodeapi.DestinationInterval,
+		discoveryInterval: 5 * time.Minute,
+	}
+}
+
+func (a *Agent) SetDiscoveryInterval(interval time.Duration) {
+	if interval > 0 {
+		a.discoveryInterval = interval
 	}
 }
 
@@ -83,6 +93,7 @@ func (a *Agent) triggerReport() {
 func (a *Agent) Run(ctx context.Context) error {
 	go a.src.Watch(ctx, a.TriggerSync)
 	a.syncOnce(ctx)
+	a.collect(false)
 	a.flush(ctx)
 
 	syncT := time.NewTicker(a.interval(a.settings.SyncInterval))
@@ -315,6 +326,18 @@ func (a *Agent) collect(final bool) {
 		}
 	}
 	r := nodeapi.ReportRequest{At: a.now().UTC()}
+	a.mu.Lock()
+	discover := final || a.lastDiscovery.IsZero() || a.now().Sub(a.lastDiscovery) >= a.discoveryInterval
+	if discover {
+		a.lastDiscovery = a.now()
+	}
+	a.mu.Unlock()
+	if discover {
+		raw := discovery.Scan()
+		if raw != "" {
+			r.Discovery = &nodeapi.DiscoveryReport{At: r.At, Raw: raw}
+		}
+	}
 	for _, id := range a.kernel.Nodes() {
 		nr := data[id]
 		if nr == nil {
